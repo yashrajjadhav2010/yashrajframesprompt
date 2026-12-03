@@ -354,11 +354,77 @@ const prompts = [
   title: "Sunlit Monochrome & Traditional Sari Portrait Poster",
   category: "Editorial Portrait",
   description: "Soft white lower foreground with a warm sunlit monochrome backdrop portrait, jagged torn-edge transition, and vibrant teal-and-maroon traditional sari.",
-  thumbnail: "assets/prompts/34.jpg",
-  referenceImage: "assets/prompts/34.jpg",
+  thumbnail: "assets/prompts/35.jpg",
+  referenceImage: "assets/prompts/35.jpg",
   prompt: `An artistic portrait poster blending a warm sunlit monochrome background with a clean white lower foreground separated by a jagged torn-paper edge and soft ground shadow. ABSOLUTE REQUIREMENT: The face, exact facial features, bone structure, eyes, nose, smile, hair, and identity of the subject from the provided reference photo must be strictly preserved without any alterations or generic AI face changes. In the upper background, a large, softly blurred monochrome (black-and-white) portrait of the exact same subject wearing traditional jhumka earrings, a small bindi, and half-pinned long hair is illuminated by a warm golden-orange sun flare on the upper right. In the center foreground, a full-length portrait of the subject stands with one hand near the cheek and green bangles, wearing a vibrant teal-blue and maroon traditional sari with gold zari border details. On the lower left, clean black cursive signature script reads "[NAME]", and on the lower right, stacked mixed script and bold uppercase text reads "You are what i need in MY LIFE" accented with small red hearts. Soft natural lighting, clean editorial composition, absolute face consistency[cite: 15].`,
   featured: false,
   tags: ["Editorial", "Traditional", "Monochrome", "Portrait"]
+},
+{
+  id: 33,
+  title: "Sunlit Street-Style Double-Exposure Portrait",
+  category: "Editorial Portrait",
+  description: "Softly blurred urban street backdrop with warm golden sun flare, oversized monochrome portrait overlay, and crisp full-length walking foreground.",
+  thumbnail: "assets/prompts/36.jpg",
+  referenceImage: "assets/prompts/36.jpg",
+  prompt: `A cinematic street-style double-exposure portrait against a softly blurred urban architectural background bathed in a warm golden-hour sun flare on the left edge[cite: 16]. ABSOLUTE REQUIREMENT: The face, exact facial features, bone structure, eyes, nose, smile, hair, and identity of the subject from the provided reference photo must be strictly preserved without any alterations or generic AI face changes. In the upper background, a large monochrome (black-and-white) close-up portrait of the exact same subject wearing dark wayfarer sunglasses and a crisp white collared shirt fades smoothly at the chest into the sunlit street scene[cite: 16]. In the lower-center foreground, a sharp, full-length color portrait of the subject walking forward casually wearing dark sunglasses, a white button-down shirt with rolled sleeves, slim black trousers, and white sneakers[cite: 16]. STRICT NEGATIVE CONSTRAINT: Completely text-free, no titles, no quotes, no watermarks, no logos, and no typography anywhere in the image. Natural shallow depth of field, golden backlight glow, editorial street photography aesthetic, absolute face consistency.`,
+  featured: false,
+  tags: ["Editorial", "Double Exposure", "Street Style", "Portrait"]
+},
+{
+  id: 34,
+  title: "Royal Blue Sari & Tilted Frame Birthday Collage",
+  category: "Birthday",
+  description: "Crisp white backdrop with fluttering blue butterflies, a three-panel tilted photo stack mixing color and monochrome, and elegant navy script typography.",
+  thumbnail: "assets/prompts/37.jpg",
+  referenceImage: "assets/prompts/37.jpg",
+  prompt: `A clean, celebratory birthday poster design on a crisp solid white background accented with delicate blue monarch butterflies and dotted flight trails[cite: 17]. ABSOLUTE REQUIREMENT: The face, exact facial features, bone structure, eyes, nose, smile, hair, and identity of the subject from the provided reference photo must be strictly preserved without any alterations or generic AI face changes. On the left side, a three-quarter seated portrait of the subject wearing a rich royal-blue traditional sari with intricate silver-gold floral embroidery, matching puff-sleeve blouse, gold jhumka earrings, choker necklace, and bangles, resting her chin gently on her hand[cite: 17]. On the right side, a vertical stack of three slightly tilted, rounded white-bordered photo frames with soft drop shadows displays close-up outdoor portraits of the exact same subject—the top and bottom frames in warm natural color and the middle frame in classic black-and-white[cite: 17]. At the bottom right, flowing dark navy-blue cursive script reads "Happy Birthday" accented with small hearts, above clean serif subtitle text reading "Wishing you a day as beautiful as you are." and an ornamental heart flourish[cite: 17]. Crisp studio clarity, balanced editorial layout, absolute face consistency.`,
+  featured: false,
+  tags: ["Birthday", "Traditional", "Collage", "Elegant"]
+},
+{
+  id: 35,
+  title: "Editorial Frame Grid & Ivory Sari Birthday Collage",
+  category: "Birthday",
+  description: "Clean off-white editorial layout with dot matrices, corner brackets, four monochrome side frames, and a radiant ivory-and-gold sari portrait.",
+  thumbnail: "assets/prompts/38.jpg",
+  referenceImage: "assets/prompts/38.jpg",
+  prompt: `A clean, celebratory editorial birthday poster layout on a light off-white background accented with subtle corner bracket lines, small dot grids, plus/cross marks, and warm amber-orange circular accents. ABSOLUTE REQUIREMENT: The face, exact facial features, bone structure, eyes, nose, smile, hair, and identity of the subject from the provided reference photo must be strictly preserved without any alterations or generic AI face changes. In the center foreground, a large white-bordered rectangular portrait shows the subject wearing an ornate cream-ivory and gold embroidered traditional sari with matching blouse and earrings, smiling warmly with wavy hair. Flanking the central frame are four white-bordered monochrome (black-and-white) portrait panels—two on the left and two on the right—displaying side profiles, downward glances, and candid smiles of the exact same subject. STRICT NEGATIVE CONSTRAINT: Completely text-free, no titles, no names, no quotes, no watermarks, no logos, and no typography anywhere in the image. Crisp studio lighting, clean graphic grid framing, absolute face consistency[cite: 14].`,
+  featured: false,
+  tags: ["Birthday", "Traditional", "Collage", "Editorial"]
+},
+{
+  id: 36,
+  title: "Smoky Splatter & Wooden Platform Triple Portrait",
+  category: "Editorial Portrait",
+  description: "Cool grey backdrop with white paint splatters, billowing smoke, wooden platform base, and triple layered portraits.",
+  thumbnail: "assets/prompts/39.jpg",
+  referenceImage: "assets/prompts/39.jpg",
+  prompt: `An editorial triple-portrait composite on a cool grey gradient background with dynamic white paint splatters, swirling smoke, and subtle embers. ABSOLUTE REQUIREMENT: Strictly preserve the exact facial features, bone structure, eyes, nose, expression, hair, and identity of the subject from the reference photo without alterations. In the upper background, two large overlapping close-up portraits of the subject in a dark navy t-shirt blend into the white splatters—the left wearing black sunglasses in three-quarter profile, and the right looking forward. In the lower foreground, a full-length portrait stands barefoot on a weathered wooden plank platform surrounded by mist, wearing a plain solid dark navy t-shirt (no text on shirt) and blue cargo jeans with hands in pockets. STRICT NEGATIVE CONSTRAINT: Completely text-free, no shirt lettering, no watermarks, no logos, and no typography anywhere. Crisp studio lighting, cinematic composite finish, absolute face consistency.`,
+  featured: false,
+  tags: ["Editorial", "Composite", "Portrait", "Smoke Effect"]
+},
+{
+  id: 37,
+  title: "Joyful Monochrome Double-Exposure Studio Portrait",
+  category: "Editorial Portrait",
+  description: "Softly blurred monochrome backdrop portrait paired with a crisp, joyful seated foreground portrait in clean monochrome-and-white casual styling.",
+  thumbnail: "assets/prompts/40.jpg",
+  referenceImage: "assets/prompts/40.jpg",
+  prompt: `A clean, heartwarming double-exposure studio portrait blending a softly blurred black-and-white background portrait with a sharp full-color foreground subject seated on a dark studio floor[cite: 16]. ABSOLUTE REQUIREMENT: The face, exact facial features, bone structure, eyes, nose, joyful laughing expression, hair, and identity of the subject from the provided reference photo must be strictly preserved without any alterations or generic AI face changes. Filling the upper background, a large, softly faded monochrome (black-and-white) close-up portrait of the exact same subject looking upward with a wide, joyful open-mouthed laugh blends smoothly at the shoulders into the backdrop[cite: 16]. In the lower-center foreground, a crisp full-color portrait of the subject sits cross-legged on the floor wearing a plain solid white crew-neck t-shirt, dark charcoal jeans, and clean white sneakers, looking upward with the same radiant smile[cite: 16]. STRICT NEGATIVE CONSTRAINT: Completely text-free, no watermarks, no logos, and no typography anywhere in the image. Soft studio lighting, shallow depth of field, natural skin tones, absolute face consistency.`,
+  featured: false,
+  tags: ["Editorial", "Double Exposure", "Portrait", "Monochrome"]
+},
+{
+  id: 38,
+  title: "Torn-Paper Kraft Scrapbook Milestone Collage",
+  category: "Birthday",
+  description: "Warm textured kraft-paper backdrop with rough torn-edge cutouts revealing monochrome portraits, paired with a joyful full-color walking foreground portrait.",
+  thumbnail: "assets/prompts/41.jpg",
+  referenceImage: "assets/prompts/41.jpg",
+  prompt: `A warm, tactile scrapbook-style portrait collage on a textured beige kraft-paper background featuring realistic rough torn-paper edges and subtle drop shadows. ABSOLUTE REQUIREMENT: The face, exact facial features, bone structure, eyes, nose, joyful laughing expression, hair, and identity of the subject from the provided reference photo must be strictly preserved without any alterations or generic AI face changes. Through two irregular torn-paper cutouts—one in the upper right and a wide horizontal strip across the middle—three candid monochrome (black-and-white) close-up portraits of the exact same subject laughing and smiling are revealed underneath. In the center foreground, stepping forward onto the warm paper surface with natural ground shadows, is a crisp full-color portrait of the subject wearing a mustard-yellow rolled-sleeve linen shirt, beige shorts, and white velcro sneakers with a bright, joyful expression. STRICT NEGATIVE CONSTRAINT: Completely text-free, no titles, no numbers, no quotes, no watermarks, no logos, and no typography anywhere in the image. Warm golden natural lighting, realistic paper grain and torn fiber texture, absolute face consistency.`,
+  featured: false,
+  tags: ["Birthday", "Scrapbook", "Torn Paper", "Collage"]
 }
 
 
