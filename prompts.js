@@ -315,7 +315,52 @@ const prompts = [
   prompt: `A clean, joyful birthday poster design on a crisp white upper banner transitioning into a multi-panel collage layout[cite: 16]. ABSOLUTE REQUIREMENT: The face, exact facial features, bone structure, eyes, nose, smile, hair, and identity of the subject from the provided reference photo must be strictly preserved without any alterations or generic AI face changes. At the top on a solid white background, flowing black brush script typography reads "Happy Birthday" accented with a textured dark red heart icon on the right[cite: 16]. Below the header, a collage of rectangular monochrome (black-and-white) candid frames shows different playful moments and poses of the exact same subject[cite: 16]. In the center foreground, a vibrant full-color portrait of the subject with a big joyful smile wears a striped top, dark denim overalls, and accessories, sitting in front of the collage[cite: 16]. Soft natural lighting, clean graphic framing, absolute face consistency[cite: 16].`,
   featured: false,
   tags: ["Birthday", "Collage", "Celebration", "Portrait"]
+},
+{
+  id: 29,
+  title: "Brush-Stroke Cinematic Birthday Poster",
+  category: "Birthday",
+  description: "Distressed off-white backdrop with bold red brush strokes, layered monochrome and aviator portraits, and dynamic angled typography.",
+  thumbnail: "assets/prompts/31.jpg",
+  referenceImage: "assets/prompts/31.jpg",
+  prompt: `A dynamic, cinematic birthday poster design on a textured off-white background accented with bold crimson-red diagonal brushstrokes and subtle grunge edges. ABSOLUTE REQUIREMENT: The face, exact facial features, bone structure, eyes, nose, smile, hair, and identity of the subject from the provided reference photo must be strictly preserved without any alterations or generic AI face changes. In the upper background, a large portrait of the exact same subject wearing dark aviator sunglasses and a white shirt is layered over two softer monochrome side portraits showing different angles and expressions. In the lower foreground, a full-length walking portrait of the subject wears a plaid button-down shirt, blue jeans, and white sneakers with a warm glow behind the shoulders. At the bottom right, bold angled red condensed uppercase typography reads "HAPPY BIRTHDAY" above delicate black cursive script reading "Stay Happy". Dramatic poster composition, rich contrast, absolute face consistency.`,
+  featured: false,
+  tags: ["Birthday", "Cinematic", "Brush Stroke", "Portrait"]
+},
+{
+  id: 30,
+  title: "Golden Sunburst Pre-Wedding Couple Composite",
+  category: "Couple & Pre-Wedding",
+  description: "Textured parchment backdrop with a glowing golden circle frame, layered romantic couple portraits, city skyline silhouette, and flowing black gown sweep.",
+  thumbnail: "assets/prompts/32.jpg",
+  referenceImage: "assets/prompts/32.jpg",
+  prompt: `A romantic pre-wedding couple poster on a textured beige parchment background with a white-bordered teal rectangle and a glowing golden-orange circular sun frame behind the upper portrait. ABSOLUTE REQUIREMENT: The faces, exact facial features, bone structures, eyes, noses, smiles, hair, and identities of both subjects from the provided reference photos must be strictly preserved without any alterations or generic AI face changes. In the upper center, a close-up side-profile portrait of the couple in formal black attire—the man in a suit gently kissing the woman's forehead while she wears a crystal hairpiece and black evening dress. In the lower foreground, a full-length portrait of the exact same couple embracing joyfully against a faded teal city skyline, with the woman's dramatic flowing black gown sweeping across the bottom frame. STRICT NEGATIVE CONSTRAINT: Completely text-free, no titles, no quotes, no watermarks, no logos, and no typography anywhere in the image. Warm cinematic rim lighting, editorial composite finish, absolute face consistency.`,
+  featured: false,
+  tags: ["Couple", "Pre-Wedding", "Romantic", "Editorial"]
+},
+{
+  id: 31,
+  title: "Tilted Polaroid Grid Birthday Collage",
+  category: "Birthday",
+  description: "Smooth sky-blue radial gradient backdrop with angled black-bordered photo frames, subtle floor reflection, and bold yellow-and-white birthday typography.",
+  thumbnail: "assets/prompts/33.jpg",
+  referenceImage: "assets/prompts/33.jpg",
+  prompt: `A vibrant, modern birthday poster design on a smooth sky-blue radial gradient background with a soft floor reflection at the bottom. ABSOLUTE REQUIREMENT: The face, exact facial features, bone structure, eyes, nose, smile, hair, and identity of the subject from the provided reference photo must be strictly preserved without any alterations or generic AI face changes. In the upper background, a cluster of five tilted, black-bordered rectangular photo frames with soft drop shadows displays candid outdoor portraits of the exact same subject in different poses and outfits. In the right-center foreground, a full-length portrait of the subject stands casually wearing a royal-blue button-down shirt with rolled sleeves, crisp white loose-fit trousers, a wristwatch, and brown sandals, casting a faint glossy reflection underneath. At the bottom left, clean white inline serif typography reads "HAPPY" above bold golden-yellow sans-serif lettering reading "Birthday", followed by centered white uppercase subtitle text reading "WISH YOU A MANY HAPPY... RETURNS OF THE DAY...". Crisp daylight clarity, clean graphic framing, absolute face consistency.`,
+  featured: false,
+  tags: ["Birthday", "Collage", "Polaroid Grid", "Modern"]
+},
+{
+  id: 32,
+  title: "Sunlit Monochrome & Traditional Sari Portrait Poster",
+  category: "Editorial Portrait",
+  description: "Soft white lower foreground with a warm sunlit monochrome backdrop portrait, jagged torn-edge transition, and vibrant teal-and-maroon traditional sari.",
+  thumbnail: "assets/prompts/34.jpg",
+  referenceImage: "assets/prompts/34.jpg",
+  prompt: `An artistic portrait poster blending a warm sunlit monochrome background with a clean white lower foreground separated by a jagged torn-paper edge and soft ground shadow. ABSOLUTE REQUIREMENT: The face, exact facial features, bone structure, eyes, nose, smile, hair, and identity of the subject from the provided reference photo must be strictly preserved without any alterations or generic AI face changes. In the upper background, a large, softly blurred monochrome (black-and-white) portrait of the exact same subject wearing traditional jhumka earrings, a small bindi, and half-pinned long hair is illuminated by a warm golden-orange sun flare on the upper right. In the center foreground, a full-length portrait of the subject stands with one hand near the cheek and green bangles, wearing a vibrant teal-blue and maroon traditional sari with gold zari border details. On the lower left, clean black cursive signature script reads "[NAME]", and on the lower right, stacked mixed script and bold uppercase text reads "You are what i need in MY LIFE" accented with small red hearts. Soft natural lighting, clean editorial composition, absolute face consistency[cite: 15].`,
+  featured: false,
+  tags: ["Editorial", "Traditional", "Monochrome", "Portrait"]
 }
+
 
 
 
