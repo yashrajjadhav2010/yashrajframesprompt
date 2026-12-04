@@ -366,10 +366,15 @@
             <div class="feed-filter-info" id="feedCountInfo">
               Showing <strong id="feedCountNumber">12</strong> styles · Curated Studio Presets
             </div>
-            <button type="button" class="free-trial-status-pill" id="feedFreeTrialPill" style="display: none;" title="Free Trial status — click to unlock unlimited ad-free Pro access">
+            <button type="button" class="free-trial-status-pill" id="feedFreeTrialPill" style="display: none;" title="Free Trial status — click to unlock unlimited ad-free Pro Elite access">
               <span class="free-trial-dot" aria-hidden="true"></span>
               <span id="lblFeedFreeTrialText">Free Trial · 5 of 5 prompts left</span>
               <span class="free-trial-cta">Go Ad-Free →</span>
+            </button>
+            <button type="button" class="free-trial-status-pill selected-plan-status-pill" id="feedSelectedPlanPill" style="display: none;" title="Manage your Selected Prompts or upgrade to Pro Elite">
+              <span class="free-trial-dot" aria-hidden="true"></span>
+              <span id="lblFeedSelectedPlanText">Selected Prompts · 0 / 10 used</span>
+              <span class="free-trial-cta">Manage →</span>
             </button>
           </div>
           <div class="feed-header-right">
@@ -788,9 +793,11 @@
             <div class="admin-select-group">
               <select class="admin-select" id="adminTierFilter" aria-label="Filter by subscription tier">
                 <option value="all">All Tiers</option>
-                <option value="free">Studio Starter (Free)</option>
-                <option value="studio_pro">Yashraj Pro (₹499)</option>
-                <option value="enterprise">Enterprise (₹1,299)</option>
+                <option value="free">Free Trial</option>
+                <option value="starter">STARTER PLAN (10 Prompts)</option>
+                <option value="creator">CREATOR PLAN (30 Prompts)</option>
+                <option value="artist">ARTIST PLAN (50 Prompts)</option>
+                <option value="pro_elite">PRO ELITE PLAN (Unlimited)</option>
               </select>
               <select class="admin-select" id="adminSortSelect" aria-label="Sort users">
                 <option value="copies_desc">Most Prompts Copied</option>
@@ -857,14 +864,25 @@
                     <div class="admin-validity-controls">
                       <select class="admin-select admin-insp-validity-select" id="adminInspValiditySelect">
                         <option value="7d">7-Day Trial</option>
-                        <option value="30d" selected>30 Days (1 Month)</option>
-                        <option value="90d">90 Days (3 Months)</option>
-                        <option value="365d">1 Year</option>
+                        <option value="30d" selected>1 Month (30 Days)</option>
+                        <option value="90d">3 Months (90 Days)</option>
+                        <option value="270d">9 Months (270 Days)</option>
+                        <option value="365d">1 Year (365 Days)</option>
                         <option value="lifetime">Lifetime (No Expiry)</option>
                         <option value="custom">Custom Expiry Date</option>
                       </select>
                       <input type="date" class="admin-validity-date-input" id="adminInspCustomDate" style="display: none;" />
                       <button type="button" class="admin-btn-secondary" id="btnAdminApplyValidity">Set Validity</button>
+                    </div>
+                  </div>
+                  <div class="admin-selection-box" id="adminInspSelectionBox" style="display: none;">
+                    <div class="admin-validity-head">
+                      <span style="font-size: 0.78rem; font-weight: 600; color: #cbd5e1;">Selected Prompts</span>
+                      <span class="admin-validity-readout" id="adminInspSelectionReadout">0 / 10 Selected</span>
+                    </div>
+                    <div class="admin-proof-meta" id="lblAdminInspSelectionCooldown">Monthly change available</div>
+                    <div class="admin-insp-btn-row" style="margin-top: 6px;">
+                      <button type="button" class="admin-btn-secondary" id="btnAdminResetSelectionLock">Reset Monthly Lock</button>
                     </div>
                   </div>
                   <div class="admin-proof-box" id="adminInspPaymentProofBox" style="display: none;">
@@ -1294,6 +1312,10 @@
               To view or copy prompts and launch AI Auto Take, please sign in with Clerk and get manual approval from Yashraj Frames Studio.
             </p>
             <div class="sub-lock-actions">
+              <button type="button" class="btn-sub-lock-select" id="btnModalSelectPrompt" style="display: none;">
+                <svg style="width: 15px; height: 15px;"><use href="#icon-plus"></use></svg>
+                <span id="lblModalSelectPromptBtn">Select This Prompt</span>
+              </button>
               <button type="button" class="btn-sub-lock-account" id="btnModalLockAccount">
                 <svg style="width: 15px; height: 15px;"><use href="#icon-user"></use></svg>
                 <span id="lblModalLockAccountBtn">Sign In to Request Access</span>
@@ -2173,6 +2195,18 @@
             </div>
           </div>
 
+          <div class="selected-prompts-manager-box" id="selectedPromptsManagerBox" style="display: none;">
+            <div class="selected-manager-top">
+              <div>
+                <strong id="lblSelectedManagerTitle">My Selected Prompts: 0 / 10</strong>
+                <p id="lblSelectedManagerSub">Selection can be changed once per month. Newly uploaded prompts are not auto-included.</p>
+              </div>
+              <button type="button" class="btn-manage-selected-prompts" id="btnOpenSelectedPicker">
+                Manage Prompts
+              </button>
+            </div>
+          </div>
+
           <div class="account-sync-bar" id="accountSyncActionBar">
             <span class="account-sync-hint">Have styles or orders saved locally on this device?</span>
             <button type="button" class="btn-qr-action" id="btnSyncLocalToCloud">
@@ -2182,53 +2216,106 @@
           </div>
         </div>
 
-        <!-- Subscription Plan Tiers (Manual Admin Verification — No Payment Gateway) -->
+        <!-- Subscription Plan Tiers (Selected Prompts vs All Access) -->
         <div class="subscription-plans-section">
           <div class="subscription-section-head">
-            <h4>Manual Access &amp; Studio Plans</h4>
-            <span id="lblActivePlanCaption">Sign in &amp; request manual approval</span>
+            <div>
+              <h4>Website Subscription Plans</h4>
+              <span id="lblActivePlanCaption">Sign in &amp; choose a plan + billing duration</span>
+            </div>
+            <div class="plan-duration-tabs" id="planDurationTabs" role="tablist" aria-label="Billing duration">
+              <button type="button" class="plan-duration-btn active" data-billing-duration="1m" role="tab" aria-selected="true">1 Month</button>
+              <button type="button" class="plan-duration-btn" data-billing-duration="3m" role="tab" aria-selected="false">3 Months</button>
+              <button type="button" class="plan-duration-btn" data-billing-duration="9m" role="tab" aria-selected="false">9 Months</button>
+              <button type="button" class="plan-duration-btn" data-billing-duration="1y" role="tab" aria-selected="false">1 Year</button>
+            </div>
           </div>
-          <div class="subscription-tiers-grid" id="subscriptionTiersGrid">
-            <div class="plan-tier-card" data-tier="free">
-              <div class="plan-tier-top">
-                <span class="plan-tier-name">Studio Starter</span>
-                <span class="plan-tier-price">₹0<small>/mo</small></span>
+
+          <div class="subscription-tiers-grid subscription-tiers-grid-4" id="subscriptionTiersGrid">
+            <div class="plan-tier-card" data-tier="starter">
+              <div class="plan-tier-badge-row">
+                <span class="plan-tier-promo-badge badge-entry">ENTRY PLAN</span>
+                <span class="plan-tier-cat">Selected Prompts</span>
               </div>
+              <div class="plan-tier-top">
+                <span class="plan-tier-name">STARTER PLAN</span>
+                <span class="plan-tier-price" data-tier-price="starter">₹29<small>/1 mo</small></span>
+              </div>
+              <div class="plan-tier-limit-line">Prompt Limit: <strong>10 Prompts</strong></div>
               <ul class="plan-tier-list">
-                <li>25 synced custom styles</li>
-                <li>50 cloud job slips &amp; QR passes</li>
-                <li>Mobile &harr; Desktop Realtime sync</li>
+                <li>Select up to 10 favourite prompts</li>
+                <li>Access only selected prompts</li>
+                <li>Change selection once per month</li>
+                <li>New uploads not auto-included</li>
               </ul>
-              <span class="plan-tier-state" data-tier-state="free">Default Tier</span>
+              <button type="button" class="plan-tier-request-btn" data-request-tier="starter">Select Starter Plan</button>
+              <span class="plan-tier-state" data-tier-state="starter">₹29 · ₹69 · ₹149 · ₹199</span>
             </div>
 
-            <div class="plan-tier-card plan-tier-featured" data-tier="studio_pro">
-              <div class="plan-tier-top">
-                <span class="plan-tier-name">Yashraj Pro Studio</span>
-                <span class="plan-tier-price">₹499<small>/mo</small></span>
+            <div class="plan-tier-card plan-tier-popular" data-tier="creator">
+              <div class="plan-tier-badge-row">
+                <span class="plan-tier-promo-badge badge-popular">MOST POPULAR</span>
+                <span class="plan-tier-cat">Selected Prompts</span>
               </div>
+              <div class="plan-tier-top">
+                <span class="plan-tier-name">CREATOR PLAN</span>
+                <span class="plan-tier-price" data-tier-price="creator">₹49<small>/1 mo</small></span>
+              </div>
+              <div class="plan-tier-limit-line">Prompt Limit: <strong>30 Prompts</strong></div>
               <ul class="plan-tier-list">
-                <li>1,000 synced custom styles &amp; mobile photos</li>
-                <li>5,000 cloud orders &amp; WhatsApp alerts</li>
-                <li>Full showroom branding &amp; priority AI Take</li>
+                <li>Select up to 30 favourite prompts</li>
+                <li>Access only selected prompts</li>
+                <li>Change selection once per month</li>
+                <li>New uploads not auto-included</li>
               </ul>
-              <button type="button" class="plan-tier-request-btn" data-request-tier="studio_pro">Request Pro Approval</button>
-              <span class="plan-tier-state" data-tier-state="studio_pro">Ready for Approval</span>
+              <button type="button" class="plan-tier-request-btn" data-request-tier="creator">Select Creator Plan</button>
+              <span class="plan-tier-state" data-tier-state="creator">₹49 · ₹99 · ₹249 · ₹349</span>
             </div>
 
-            <div class="plan-tier-card" data-tier="enterprise">
-              <div class="plan-tier-top">
-                <span class="plan-tier-name">Multi-Branch</span>
-                <span class="plan-tier-price">₹1,299<small>/mo</small></span>
+            <div class="plan-tier-card" data-tier="artist">
+              <div class="plan-tier-badge-row">
+                <span class="plan-tier-promo-badge badge-advanced">ADVANCED</span>
+                <span class="plan-tier-cat">Selected Prompts</span>
               </div>
+              <div class="plan-tier-top">
+                <span class="plan-tier-name">ARTIST PLAN</span>
+                <span class="plan-tier-price" data-tier-price="artist">₹59<small>/1 mo</small></span>
+              </div>
+              <div class="plan-tier-limit-line">Prompt Limit: <strong>50 Prompts</strong></div>
               <ul class="plan-tier-list">
-                <li>10,000+ styles &amp; shared branch catalog</li>
-                <li>Unlimited counters &amp; QR tracking</li>
-                <li>Custom domain &amp; studio receipt footer</li>
+                <li>Select up to 50 favourite prompts</li>
+                <li>Access only selected prompts</li>
+                <li>Change selection once per month</li>
+                <li>New uploads not auto-included</li>
               </ul>
-              <button type="button" class="plan-tier-request-btn" data-request-tier="enterprise">Request Enterprise Approval</button>
-              <span class="plan-tier-state" data-tier-state="enterprise">Ready for Approval</span>
+              <button type="button" class="plan-tier-request-btn" data-request-tier="artist">Select Artist Plan</button>
+              <span class="plan-tier-state" data-tier-state="artist">₹59 · ₹149 · ₹299 · ₹449</span>
             </div>
+
+            <div class="plan-tier-card plan-tier-featured" data-tier="pro_elite">
+              <div class="plan-tier-badge-row">
+                <span class="plan-tier-promo-badge badge-best">BEST VALUE</span>
+                <span class="plan-tier-cat">All Access</span>
+              </div>
+              <div class="plan-tier-top">
+                <span class="plan-tier-name">PRO ELITE PLAN</span>
+                <span class="plan-tier-price" data-tier-price="pro_elite">₹79<small>/1 mo</small></span>
+              </div>
+              <div class="plan-tier-limit-line">Prompt Limit: <strong>Unlimited</strong></div>
+              <ul class="plan-tier-list">
+                <li>Unlimited access to all existing prompts</li>
+                <li>Unlimited prompt copying &amp; AI Take</li>
+                <li>Auto-access newly uploaded prompts</li>
+                <li>All future premium categories · No limits</li>
+              </ul>
+              <button type="button" class="plan-tier-request-btn btn-pro-elite-cta" data-request-tier="pro_elite">Select Pro Elite Plan</button>
+              <span class="plan-tier-state" data-tier-state="pro_elite">₹79 · ₹199 · ₹399 · ₹599</span>
+            </div>
+          </div>
+
+          <div class="subscription-rules-summary">
+            <strong>Subscription Rules:</strong>
+            <span>Starter (10), Creator (30) &amp; Artist (50) unlock only your chosen prompts with 1 change allowed per month; newly uploaded prompts are not auto-included. Pro Elite gives unlimited access &amp; copying across all current, newly uploaded, and future categories.</span>
           </div>
 
           <div class="account-legal-links">
@@ -2244,7 +2331,7 @@
       </div>
     </div>
 
-    <!-- PRO UPGRADE PAYMENT RECEIPT & WHATSAPP APPROVAL MODAL -->
+    <!-- PLAN UPGRADE PAYMENT RECEIPT & WHATSAPP APPROVAL MODAL -->
     <div class="pinterest-modal-backdrop pro-proof-backdrop" id="proPaymentProofModal">
       <div class="pro-proof-card" role="dialog" aria-modal="true" aria-labelledby="lblProProofPlanTitle">
         <button type="button" class="modal-floating-close-btn modal-card-corner-close" id="proProofCloseBtn" aria-label="Close Payment Proof Modal">
@@ -2253,12 +2340,12 @@
 
         <div class="pro-proof-header">
           <div class="pro-proof-header-top">
-            <span class="pro-proof-badge" id="lblProProofPlanBadge">Yashraj Pro · ₹499/mo</span>
+            <span class="pro-proof-badge" id="lblProProofPlanBadge">CREATOR PLAN · ₹49 / 1 Month</span>
             <span class="pro-proof-wa-pill">WhatsApp: 7588598293</span>
           </div>
-          <h2 id="lblProProofPlanTitle">Submit Payment Receipt for Pro Approval</h2>
+          <h2 id="lblProProofPlanTitle">Submit Payment Receipt for Plan Approval</h2>
           <p class="pro-proof-sub">
-            Attach your UPI / Bank payment screenshot. Your request will be logged for Studio Admin review and opened directly on WhatsApp (<strong>7588598293</strong>).
+            Attach your UPI / Bank payment screenshot. Your selected plan &amp; duration will be logged for Studio Admin verification and opened on WhatsApp (<strong>7588598293</strong>).
           </p>
           <div class="pro-proof-account-strip">
             <span class="pro-proof-account-name" id="lblProProofUserName">Studio Account</span>
@@ -2349,6 +2436,45 @@
               <button type="button" class="pro-proof-done-btn" id="btnProProofDone">Done</button>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SELECTED PROMPTS PICKER MODAL (Starter 10 / Creator 30 / Artist 50) -->
+    <div class="pinterest-modal-backdrop" id="selectedPromptsModal">
+      <div class="shop-job-slip-card selection-picker-card" role="dialog" aria-modal="true" aria-labelledby="lblSelectionPickerTitle" style="position: relative;">
+        <button type="button" class="modal-floating-close-btn modal-card-corner-close" id="selectionPickerCloseBtn" aria-label="Close Selected Prompts Picker">
+          <svg style="width: 20px; height: 20px;"><use href="#icon-close"></use></svg>
+        </button>
+
+        <div class="selection-picker-header">
+          <div>
+            <span class="selection-picker-plan-chip" id="lblSelectionPickerPlan">STARTER PLAN · 10 Prompts</span>
+            <h3 class="selection-picker-title" id="lblSelectionPickerTitle">Choose Your Favourite Prompts</h3>
+            <p class="selection-picker-sub" id="lblSelectionPickerRuleNote">
+              Selection can be changed once per month. Newly uploaded prompts are not automatically included.
+            </p>
+          </div>
+          <div class="selection-picker-counter" id="lblSelectionPickerCounter">0 / 10 Selected</div>
+        </div>
+
+        <div class="selection-picker-toolbar">
+          <input type="text" id="txtSelectionPickerSearch" class="selection-picker-search" placeholder="Search styles by name or category..." autocomplete="off" />
+          <div class="selection-picker-filter-tabs" id="selectionPickerFilterTabs">
+            <button type="button" class="sel-filter-tab active" data-sel-filter="all">All Prompts</button>
+            <button type="button" class="sel-filter-tab" data-sel-filter="selected">My Selected</button>
+          </div>
+        </div>
+
+        <div class="selection-picker-cooldown-banner" id="selectionPickerCooldownBanner" style="display: none;"></div>
+
+        <div class="selection-picker-grid" id="selectionPickerGrid">
+          <!-- Populated dynamically -->
+        </div>
+
+        <div class="selection-picker-footer">
+          <button type="button" class="pro-proof-cancel-btn" id="btnCancelSelectionPicker">Cancel</button>
+          <button type="button" class="pro-proof-submit-btn" id="btnSaveSelectionPicker">Save Selected Prompts</button>
         </div>
       </div>
     </div>

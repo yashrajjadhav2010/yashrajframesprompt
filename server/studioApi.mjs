@@ -5,11 +5,116 @@ import path from 'node:path';
 export const ADMIN_EMAIL = 'yashrajart1999@gmail.com';
 export const APPROVAL_WHATSAPP_NUMBER = '917588598293';
 
-const PLAN_LIMITS = {
-  free: { styleLimit: 25, orderLimit: 50 },
-  studio_pro: { styleLimit: 1000, orderLimit: 5000 },
-  enterprise: { styleLimit: 10000, orderLimit: 50000 }
+const SELECTION_CHANGE_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+
+const PLAN_DURATIONS = {
+  '1m': { key: '1m', label: '1 Month', shortLabel: '1 mo', days: 30, validityPreset: '30d' },
+  '3m': { key: '3m', label: '3 Months', shortLabel: '3 mo', days: 90, validityPreset: '90d' },
+  '9m': { key: '9m', label: '9 Months', shortLabel: '9 mo', days: 270, validityPreset: '270d' },
+  '1y': { key: '1y', label: '1 Year', shortLabel: '1 yr', days: 365, validityPreset: '365d' }
 };
+
+const PLAN_LIMITS = {
+  free: {
+    id: 'free',
+    name: 'Free Trial',
+    badge: 'TRIAL',
+    category: 'Trial',
+    promptLimit: 0,
+    allAccess: false,
+    styleLimit: 25,
+    orderLimit: 50,
+    prices: { '1m': 0, '3m': 0, '9m': 0, '1y': 0 }
+  },
+  starter: {
+    id: 'starter',
+    name: 'STARTER PLAN',
+    badge: 'ENTRY PLAN',
+    category: 'Selected Prompts',
+    promptLimit: 10,
+    allAccess: false,
+    styleLimit: 100,
+    orderLimit: 500,
+    prices: { '1m': 29, '3m': 69, '9m': 149, '1y': 199 }
+  },
+  creator: {
+    id: 'creator',
+    name: 'CREATOR PLAN',
+    badge: 'MOST POPULAR',
+    category: 'Selected Prompts',
+    promptLimit: 30,
+    allAccess: false,
+    styleLimit: 300,
+    orderLimit: 1500,
+    prices: { '1m': 49, '3m': 99, '9m': 249, '1y': 349 }
+  },
+  artist: {
+    id: 'artist',
+    name: 'ARTIST PLAN',
+    badge: 'ADVANCED',
+    category: 'Selected Prompts',
+    promptLimit: 50,
+    allAccess: false,
+    styleLimit: 500,
+    orderLimit: 3000,
+    prices: { '1m': 59, '3m': 149, '9m': 299, '1y': 449 }
+  },
+  pro_elite: {
+    id: 'pro_elite',
+    name: 'PRO ELITE PLAN',
+    badge: 'BEST VALUE',
+    category: 'All Access',
+    promptLimit: null,
+    allAccess: true,
+    styleLimit: 10000,
+    orderLimit: 50000,
+    prices: { '1m': 79, '3m': 199, '9m': 399, '1y': 599 }
+  }
+};
+
+function normalizePlanTier(rawTier) {
+  const clean = String(rawTier || '').trim().toLowerCase();
+  if (clean === 'studio_pro' || clean === 'enterprise') return 'pro_elite';
+  if (PLAN_LIMITS[clean]) return clean;
+  return 'free';
+}
+
+function normalizeBillingDuration(rawDuration) {
+  const clean = String(rawDuration || '').trim().toLowerCase();
+  return PLAN_DURATIONS[clean] ? clean : '1m';
+}
+
+function mapTierForLegacySupabaseConstraint(tier) {
+  if (tier === 'pro_elite') return 'enterprise';
+  if (tier === 'starter' || tier === 'creator' || tier === 'artist') return 'studio_pro';
+  if (tier === 'free' || tier === 'studio_pro' || tier === 'enterprise') return tier;
+  return 'free';
+}
+
+function sanitizeSelectedPromptIds(rawIds, maxLimit = 50) {
+  if (!Array.isArray(rawIds)) return [];
+  const cap = Number.isFinite(Number(maxLimit)) && Number(maxLimit) >= 0 ? Math.floor(Number(maxLimit)) : 50;
+  const out = [];
+  const seen = new Set();
+  for (const item of rawIds) {
+    const clean = String(item ?? '').trim();
+    if (!clean || !/^[a-zA-Z0-9_-]{1,64}$/.test(clean) || seen.has(clean)) continue;
+    seen.add(clean);
+    const asNum = Number(clean);
+    out.push(Number.isSafeInteger(asNum) && String(asNum) === clean ? asNum : clean);
+    if (out.length >= cap) break;
+  }
+  return out;
+}
+
+function formatPlanReceiptLabel(planTier, billingDuration = '1m') {
+  const normTier = normalizePlanTier(planTier);
+  const plan = PLAN_LIMITS[normTier] || PLAN_LIMITS.pro_elite;
+  const dur = PLAN_DURATIONS[normalizeBillingDuration(billingDuration)];
+  const price = Number(plan.prices?.[dur.key] || 0);
+  const scope = plan.allAccess ? 'Unlimited Prompts' : `${plan.promptLimit} Selected Prompts`;
+  return price > 0 ? `${plan.name} · ${scope} (${dur.label} - ₹${price})` : plan.name;
+}
 
 function getReceiptsStorageDir() {
   const candidates = [
@@ -518,6 +623,7 @@ const VALIDITY_PRESET_DAYS = {
   '7d': 7,
   '30d': 30,
   '90d': 90,
+  '270d': 270,
   '365d': 365
 };
 
@@ -532,7 +638,13 @@ function resolveValidityUpdate(body, prevMeta = {}, isTargetAdmin = false) {
   }
   if (VALIDITY_PRESET_DAYS[preset]) {
     const days = VALIDITY_PRESET_DAYS[preset];
-    const labelMap = { '7d': '7-Day Trial', '30d': '30 Days', '90d': '90 Days', '365d': '1 Year' };
+    const labelMap = {
+      '7d': '7-Day Trial',
+      '30d': '1 Month (30 Days)',
+      '90d': '3 Months (90 Days)',
+      '270d': '9 Months (270 Days)',
+      '365d': '1 Year (365 Days)'
+    };
     return {
       provided: true,
       expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
@@ -579,11 +691,13 @@ function buildMergedSubscriber(clerkUser, supaRow = null, styleCount = 0, orderC
     : {};
   const email = getClerkPrimaryEmail(clerkUser) || (typeof supaRow?.email === 'string' ? supaRow.email : '');
   const fullName = getClerkDisplayName(clerkUser);
-  const tier = (typeof meta.planTier === 'string' && PLAN_LIMITS[meta.planTier])
-    ? meta.planTier
-    : ((typeof supaRow?.plan_tier === 'string' && PLAN_LIMITS[supaRow.plan_tier]) ? supaRow.plan_tier : 'free');
-  const limits = PLAN_LIMITS[tier] || PLAN_LIMITS.free;
+  const rawMetaTier = typeof meta.planTier === 'string' ? meta.planTier : '';
+  const rawSupaTier = typeof supaRow?.plan_tier === 'string' ? supaRow.plan_tier : '';
   const isTargetAdmin = isClerkRecordAdmin(clerkUser);
+  const tier = isTargetAdmin
+    ? 'pro_elite'
+    : (rawMetaTier ? normalizePlanTier(rawMetaTier) : normalizePlanTier(rawSupaTier));
+  const planDef = PLAN_LIMITS[tier] || PLAN_LIMITS.free;
   const baseStatus = mapSupabaseStatusBack(
     typeof supaRow?.plan_status === 'string' ? supaRow.plan_status : undefined,
     meta.planStatus,
@@ -601,6 +715,22 @@ function buildMergedSubscriber(clerkUser, supaRow = null, styleCount = 0, orderC
   const isPastExpiry = !isTargetAdmin && Boolean(rawExpiresAt) && Number.isFinite(expiresMs) && expiresMs <= Date.now();
   const isExpired = isPastExpiry && baseStatus === 'active';
   const effectiveStatus = isExpired ? 'pending' : baseStatus;
+
+  const billingDuration = normalizeBillingDuration(
+    meta.billingDuration || meta.paymentProof?.billingDuration || '1m'
+  );
+  const isAllAccess = Boolean(isTargetAdmin || planDef.allAccess);
+  const promptLimit = isAllAccess ? null : (planDef.promptLimit || 0);
+  const selectedPromptIds = promptLimit && promptLimit > 0
+    ? sanitizeSelectedPromptIds(meta.selectedPromptIds, promptLimit)
+    : [];
+  const selectionLastChangedAt = typeof meta.selectionLastChangedAt === 'string' && meta.selectionLastChangedAt
+    ? meta.selectionLastChangedAt
+    : null;
+  const lastChangedMs = selectionLastChangedAt ? Date.parse(selectionLastChangedAt) : NaN;
+  const nextChangeMs = Number.isFinite(lastChangedMs) ? (lastChangedMs + SELECTION_CHANGE_COOLDOWN_MS) : NaN;
+  const isSelectionLockedForMonth = !isAllAccess && Number.isFinite(nextChangeMs) && nextChangeMs > Date.now();
+  const nextSelectionChangeAt = isSelectionLockedForMonth ? new Date(nextChangeMs).toISOString() : null;
 
   const copyCount = Math.max(
     Number(meta.promptCopyCount) || 0,
@@ -626,13 +756,20 @@ function buildMergedSubscriber(clerkUser, supaRow = null, styleCount = 0, orderC
     avatar_url: clerkUser.image_url || '',
     plan_tier: tier,
     plan_status: effectiveStatus,
+    billing_duration: billingDuration,
+    prompt_limit: promptLimit,
+    is_all_access: isAllAccess,
+    selected_prompt_ids: selectedPromptIds,
+    selection_last_changed_at: selectionLastChangedAt,
+    next_selection_change_at: nextSelectionChangeAt,
+    can_modify_selection: isAllAccess || !isSelectionLockedForMonth,
     is_expired: isExpired,
     access_expires_at: rawExpiresAt,
     current_period_end: rawExpiresAt,
     validity_preset: isTargetAdmin ? 'lifetime' : (typeof meta.validityPreset === 'string' ? meta.validityPreset : (rawExpiresAt ? 'custom' : 'lifetime')),
     validity_label: isTargetAdmin ? 'Lifetime (Admin)' : (typeof meta.validityLabel === 'string' && meta.validityLabel ? meta.validityLabel : (rawExpiresAt ? 'Timed Access' : 'Lifetime')),
-    style_limit: Number(supaRow?.style_limit) || limits.styleLimit,
-    order_limit: Number(supaRow?.order_limit) || limits.orderLimit,
+    style_limit: Number(supaRow?.style_limit) || planDef.styleLimit,
+    order_limit: Number(supaRow?.order_limit) || planDef.orderLimit,
     prompt_copy_count: copyCount,
     ai_redirect_count: redirectCount,
     free_trial_used: Number(meta.freeTrialUsed) || 0,
@@ -667,18 +804,17 @@ async function syncUserSubscriptionRowToSupabase(userId, payload) {
   });
   if (firstAttempt.ok) return firstAttempt;
 
-  if (payload.plan_status && (payload.plan_status === 'paused' || payload.plan_status === 'pending')) {
-    const legacyRow = {
-      ...row,
-      plan_status: mapStatusForLegacySupabaseConstraint(payload.plan_status)
-    };
-    return supaRest('user_subscriptions?on_conflict=user_id', {
-      method: 'POST',
-      prefer: 'resolution=merge-duplicates,return=representation',
-      body: legacyRow
-    });
-  }
-  return firstAttempt;
+  // Fallback for un-migrated Supabase CHECK constraints on plan_status or plan_tier
+  const legacyRow = {
+    ...row,
+    ...(payload.plan_status !== undefined ? { plan_status: mapStatusForLegacySupabaseConstraint(payload.plan_status) } : {}),
+    ...(payload.plan_tier !== undefined ? { plan_tier: mapTierForLegacySupabaseConstraint(payload.plan_tier) } : {})
+  };
+  return supaRest('user_subscriptions?on_conflict=user_id', {
+    method: 'POST',
+    prefer: 'resolution=merge-duplicates,return=representation',
+    body: legacyRow
+  });
 }
 
 async function readJsonBody(req) {
@@ -871,7 +1007,7 @@ export async function handleStudioApiRequest(req, res) {
     const origin = `${proto}://${host}`;
     const imgUrl = `${origin}/api/receipt-image/${encodeURIComponent(reqId)}/${encodeURIComponent(token)}`;
     const pageUrl = `${origin}/api/receipt-proof/${encodeURIComponent(reqId)}/${encodeURIComponent(token)}`;
-    const planLabel = found.meta?.planTier === 'enterprise' ? 'Multi-Branch Enterprise (₹1,299/mo)' : 'Yashraj Pro Studio (₹499/mo)';
+    const planLabel = formatPlanReceiptLabel(found.meta?.planTier, found.meta?.billingDuration);
     const ogTitle = `Payment Receipt · ${reqId} · Yashraj Frames Studio`;
     const ogDesc = `${planLabel}${found.meta?.userName ? ` · ${found.meta.userName}` : ''}${found.meta?.utrRef ? ` · UTR: ${found.meta.utrRef}` : ''}`;
 
@@ -952,28 +1088,39 @@ export async function handleStudioApiRequest(req, res) {
     const searchQ = String(parsedUrl.searchParams.get('q') || '').trim();
     const styleId = String(parsedUrl.searchParams.get('id') || '').trim();
 
-    let canAccessPrompts = false;
+    let allAccessPrompts = false;
+    let selectedActivePrompts = false;
+    let selectedSet = new Set();
+
     const authHeader = String(req.headers.authorization || '');
     if (authHeader.startsWith('Bearer ')) {
       const maybeAuth = await authenticateRequest(req);
       if (maybeAuth.ok) {
         if (maybeAuth.isAdmin) {
-          canAccessPrompts = true;
+          allAccessPrompts = true;
         } else {
           const subRes = await supaRest(
-            `user_subscriptions?user_id=eq.${encodeURIComponent(maybeAuth.user.id)}&select=plan_status,current_period_end`
+            `user_subscriptions?user_id=eq.${encodeURIComponent(maybeAuth.user.id)}&select=plan_tier,plan_status,current_period_end`
           );
           const supaRow = Array.isArray(subRes.data) && subRes.data[0] ? subRes.data[0] : null;
           const merged = buildMergedSubscriber(maybeAuth.user, supaRow);
-          canAccessPrompts = merged.plan_status === 'active';
+          if (merged.plan_status === 'active' && !merged.is_expired) {
+            if (merged.is_all_access) {
+              allAccessPrompts = true;
+            } else if (merged.prompt_limit > 0) {
+              selectedActivePrompts = true;
+              selectedSet = new Set((merged.selected_prompt_ids || []).map(String));
+            }
+          }
         }
       }
     }
 
+    const canFetchPromptCol = allAccessPrompts || (selectedActivePrompts && selectedSet.size > 0);
     const adminDir = await resolveAdminDirectory(false);
     const adminIds = adminDir.ids || null;
     const pinBadges = expandPinBadgesMap(adminDir.pinBadges);
-    const selectFields = canAccessPrompts
+    const selectFields = canFetchPromptCol
       ? 'id,user_id,title,category,prompt,reference_image,thumbnail,aspect_ratio,description,tags,is_custom,created_at'
       : 'id,user_id,title,category,reference_image,thumbnail,aspect_ratio,description,tags,is_custom,created_at';
 
@@ -1022,7 +1169,7 @@ export async function handleStudioApiRequest(req, res) {
         nextOffset: offset,
         limit,
         offset,
-        promptUnlocked: canAccessPrompts
+        promptUnlocked: allAccessPrompts
       }, cacheHeaders);
       return true;
     }
@@ -1034,7 +1181,10 @@ export async function handleStudioApiRequest(req, res) {
     const hasMore = filteredRows.length > limit;
     const slicedRows = hasMore ? filteredRows.slice(0, limit) : filteredRows;
     const styles = slicedRows
-      .map(r => mapDbStyleToClient(r, canAccessPrompts))
+      .map((r) => {
+        const allowRowPrompt = allAccessPrompts || (selectedActivePrompts && selectedSet.has(String(r.id)));
+        return mapDbStyleToClient(r, allowRowPrompt);
+      })
       .filter(Boolean);
 
     sendJson(res, 200, {
@@ -1045,7 +1195,7 @@ export async function handleStudioApiRequest(req, res) {
       nextOffset: offset + slicedRows.length,
       limit,
       offset,
-      promptUnlocked: canAccessPrompts
+      promptUnlocked: allAccessPrompts
     }, cacheHeaders);
     return true;
   }
@@ -1252,9 +1402,10 @@ export async function handleStudioApiRequest(req, res) {
   // 2. Request plan upgrade with mandatory payment receipt proof (puts user into 'pending' approval)
   if (pathname === '/api/subscription/request' && method === 'POST') {
     const body = await readJsonBody(req);
-    const planTier = String(body.planTier || '');
+    const planTier = normalizePlanTier(body.planTier);
+    const billingDuration = normalizeBillingDuration(body.billingDuration || '1m');
     if (!PLAN_LIMITS[planTier] || planTier === 'free') {
-      sendJson(res, 400, { ok: false, error: 'Invalid subscription tier' });
+      sendJson(res, 400, { ok: false, error: 'Invalid subscription plan selected.' });
       return true;
     }
 
@@ -1262,7 +1413,7 @@ export async function handleStudioApiRequest(req, res) {
     if (!receiptDataUrl) {
       sendJson(res, 400, {
         ok: false,
-        error: 'Payment receipt screenshot is required to submit a Pro approval request.'
+        error: 'Payment receipt screenshot is required to submit a plan approval request.'
       });
       return true;
     }
@@ -1275,6 +1426,9 @@ export async function handleStudioApiRequest(req, res) {
       return true;
     }
 
+    const planDef = PLAN_LIMITS[planTier];
+    const durDef = PLAN_DURATIONS[billingDuration];
+    const priceInr = Number(planDef.prices?.[durDef.key] || 0);
     const cleanUtrRef = String(body.utrRef || '').replace(/[<>]/g, '').trim().slice(0, 80);
     const cleanPayerNote = String(body.payerNote || '').replace(/[<>]/g, '').trim().slice(0, 180);
     const cleanFileName = String(body.receiptFileName || 'payment-receipt.jpg').replace(/[<>]/g, '').trim().slice(0, 80);
@@ -1284,6 +1438,9 @@ export async function handleStudioApiRequest(req, res) {
     const requestId = `YFPRO-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const savedReceipt = await savePaymentReceiptImage(requestId, auth.user.id, receiptDataUrl, {
       planTier,
+      billingDuration: durDef.key,
+      durationLabel: durDef.label,
+      priceInr,
       userName,
       userEmail,
       utrRef: cleanUtrRef,
@@ -1303,6 +1460,10 @@ export async function handleStudioApiRequest(req, res) {
     const paymentProof = {
       requestId,
       planTier,
+      billingDuration: durDef.key,
+      durationLabel: durDef.label,
+      priceInr,
+      promptLimit: planDef.promptLimit,
       utrRef: cleanUtrRef,
       payerNote: cleanPayerNote,
       fileName: cleanFileName,
@@ -1317,6 +1478,7 @@ export async function handleStudioApiRequest(req, res) {
     const nextMeta = {
       ...currentMeta,
       planTier,
+      billingDuration: durDef.key,
       planStatus: 'pending',
       paymentProof,
       lastActiveAt: nowIso
@@ -1334,7 +1496,9 @@ export async function handleStudioApiRequest(req, res) {
     await syncUserSubscriptionRowToSupabase(auth.user.id, {
       email: userEmail,
       plan_tier: planTier,
-      plan_status: 'pending'
+      plan_status: 'pending',
+      style_limit: planDef.styleLimit,
+      order_limit: planDef.orderLimit
     });
 
     const subscription = buildMergedSubscriber(clerkPatch.data || auth.user, null);
@@ -1343,6 +1507,121 @@ export async function handleStudioApiRequest(req, res) {
       subscription,
       paymentProof,
       whatsappNumber: APPROVAL_WHATSAPP_NUMBER
+    });
+    return true;
+  }
+
+  // 2a. Save Selected Favourite Prompts (Starter: 10, Creator: 30, Artist: 50; changes allowed 1x per month)
+  if (pathname === '/api/subscription/selections' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const subRes = await supaRest(
+      `user_subscriptions?user_id=eq.${encodeURIComponent(auth.user.id)}&select=plan_tier,plan_status,current_period_end`
+    );
+    const supaRow = Array.isArray(subRes.data) && subRes.data[0] ? subRes.data[0] : null;
+    const merged = buildMergedSubscriber(auth.user, supaRow);
+
+    if (!auth.isAdmin) {
+      if (merged.plan_status !== 'active' || merged.is_expired) {
+        sendJson(res, 403, {
+          ok: false,
+          error: merged.is_expired
+            ? 'Your subscription validity has expired. Please renew to manage selected prompts.'
+            : 'Active plan approval is required before selecting prompts.'
+        });
+        return true;
+      }
+      if (merged.is_all_access) {
+        sendJson(res, 200, {
+          ok: true,
+          subscription: merged,
+          message: 'Pro Elite includes unlimited all access with no prompt selection limits.'
+        });
+        return true;
+      }
+    }
+
+    const promptLimit = merged.prompt_limit || 10;
+    const prevIds = Array.isArray(merged.selected_prompt_ids) ? merged.selected_prompt_ids : [];
+    const prevStrSet = new Set(prevIds.map(String));
+
+    let nextRawIds = Array.isArray(body.selectedPromptIds) ? body.selectedPromptIds : [...prevIds];
+    if (body.addPromptId !== undefined) {
+      nextRawIds = [...prevIds, body.addPromptId];
+    } else if (body.removePromptId !== undefined) {
+      const rem = String(body.removePromptId);
+      nextRawIds = prevIds.filter(id => String(id) !== rem);
+    }
+
+    const sanitizedUnique = sanitizeSelectedPromptIds(nextRawIds, 100);
+    if (sanitizedUnique.length > promptLimit) {
+      sendJson(res, 400, {
+        ok: false,
+        limitExceeded: true,
+        promptLimit,
+        error: `Your ${PLAN_LIMITS[merged.plan_tier]?.name || 'Selected'} allows up to ${promptLimit} favourite prompts.`
+      });
+      return true;
+    }
+
+    const nextStrSet = new Set(sanitizedUnique.map(String));
+    const removedOrReplaced = prevIds.some(id => !nextStrSet.has(String(id)));
+    const addedNew = sanitizedUnique.some(id => !prevStrSet.has(String(id)));
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    const lastChangedMs = merged.selection_last_changed_at ? Date.parse(merged.selection_last_changed_at) : NaN;
+    const cooldownActive = Number.isFinite(lastChangedMs) && (lastChangedMs + SELECTION_CHANGE_COOLDOWN_MS) > nowMs;
+
+    if (!auth.isAdmin && removedOrReplaced && cooldownActive) {
+      const nextDate = new Date(lastChangedMs + SELECTION_CHANGE_COOLDOWN_MS).toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric'
+      });
+      sendJson(res, 403, {
+        ok: false,
+        monthlyCooldownActive: true,
+        nextSelectionChangeAt: new Date(lastChangedMs + SELECTION_CHANGE_COOLDOWN_MS).toISOString(),
+        error: `Prompt selection can only be changed once per month. Next change unlocks on ${nextDate}.`
+      });
+      return true;
+    }
+
+    const currentMeta = (auth.user.public_metadata && typeof auth.user.public_metadata === 'object')
+      ? { ...auth.user.public_metadata }
+      : {};
+
+    // Filling empty slots initially is free; replacing/removing an existing prompt starts the 30-day lock
+    const nextChangedAt = removedOrReplaced
+      ? nowIso
+      : (currentMeta.selectionLastChangedAt || null);
+
+    if (!removedOrReplaced && !addedNew) {
+      sendJson(res, 200, { ok: true, subscription: merged });
+      return true;
+    }
+
+    const nextMeta = {
+      ...currentMeta,
+      selectedPromptIds: sanitizedUnique,
+      ...(nextChangedAt ? { selectionLastChangedAt: nextChangedAt } : {}),
+      lastActiveAt: nowIso
+    };
+
+    const clerkPatch = await clerkRequest(
+      `/users/${encodeURIComponent(auth.user.id)}/metadata`,
+      { method: 'PATCH', body: JSON.stringify({ public_metadata: nextMeta }) }
+    );
+    if (!clerkPatch.ok) {
+      sendJson(res, 500, { ok: false, error: 'Unable to save selected prompts right now.' });
+      return true;
+    }
+
+    const updatedSubscription = buildMergedSubscriber(clerkPatch.data || auth.user, supaRow);
+    sendJson(res, 200, {
+      ok: true,
+      subscription: updatedSubscription,
+      cooldownTriggered: removedOrReplaced
     });
     return true;
   }
@@ -1402,6 +1681,19 @@ export async function handleStudioApiRequest(req, res) {
 
     const actionType = body.actionType === 'ai_redirect' ? 'ai_redirect' : 'copy';
     const pinId = body.pinId ? Number(body.pinId) : null;
+
+    if (!auth.isAdmin && currentMerged.plan_status === 'active' && !currentMerged.is_all_access && !allowAsFreeTrial) {
+      const selectedSet = new Set((currentMerged.selected_prompt_ids || []).map(String));
+      if (!pinId || !selectedSet.has(String(pinId))) {
+        sendJson(res, 403, {
+          ok: false,
+          locked: true,
+          unselectedPrompt: true,
+          error: `This prompt is not in your ${currentMerged.prompt_limit}-prompt selection. Select it first or upgrade to PRO ELITE.`
+        });
+        return true;
+      }
+    }
     const pinTitle = String(body.pinTitle || 'Studio Prompt').slice(0, 120);
     const category = String(body.category || 'Studio').slice(0, 60);
     const aiTarget = body.aiTarget ? String(body.aiTarget).slice(0, 40) : null;
@@ -1554,9 +1846,11 @@ export async function handleStudioApiRequest(req, res) {
       ? { ...targetUser.public_metadata }
       : {};
 
-    const nextTier = (typeof body.plan_tier === 'string' && PLAN_LIMITS[body.plan_tier])
-      ? body.plan_tier
-      : (typeof prevMeta.planTier === 'string' && PLAN_LIMITS[prevMeta.planTier] ? prevMeta.planTier : 'free');
+    const rawBodyTier = typeof body.plan_tier === 'string' ? normalizePlanTier(body.plan_tier) : '';
+    const rawPrevTier = typeof prevMeta.planTier === 'string' ? normalizePlanTier(prevMeta.planTier) : 'free';
+    const nextTier = (rawBodyTier && PLAN_LIMITS[rawBodyTier])
+      ? rawBodyTier
+      : ((rawPrevTier && PLAN_LIMITS[rawPrevTier]) ? rawPrevTier : 'free');
     const limits = PLAN_LIMITS[nextTier] || PLAN_LIMITS.free;
 
     let nextStatus = typeof prevMeta.planStatus === 'string'
@@ -1570,7 +1864,22 @@ export async function handleStudioApiRequest(req, res) {
       nextStatus = body.plan_status;
     }
 
-    const validityUpdate = resolveValidityUpdate(body, prevMeta, isTargetAdmin);
+    // If approving without an explicit validity override, honor requested billingDuration preset if present
+    let effectiveBody = body;
+    if (
+      body.plan_status === 'active'
+      && !body.validity_preset
+      && !Object.prototype.hasOwnProperty.call(body, 'access_expires_at')
+      && prevMeta.paymentProof?.billingDuration
+      && PLAN_DURATIONS[prevMeta.paymentProof.billingDuration]
+    ) {
+      effectiveBody = {
+        ...body,
+        validity_preset: PLAN_DURATIONS[prevMeta.paymentProof.billingDuration].validityPreset
+      };
+    }
+
+    const validityUpdate = resolveValidityUpdate(effectiveBody, prevMeta, isTargetAdmin);
 
     const nowIso = new Date().toISOString();
     const nextMeta = {
@@ -1580,6 +1889,16 @@ export async function handleStudioApiRequest(req, res) {
       styleLimit: limits.styleLimit,
       orderLimit: limits.orderLimit
     };
+
+    if (body.reset_selection_lock === true) {
+      delete nextMeta.selectionLastChangedAt;
+    }
+    if (body.clear_selected_prompts === true) {
+      nextMeta.selectedPromptIds = [];
+      delete nextMeta.selectionLastChangedAt;
+    } else if (limits.promptLimit && Array.isArray(nextMeta.selectedPromptIds) && nextMeta.selectedPromptIds.length > limits.promptLimit) {
+      nextMeta.selectedPromptIds = sanitizeSelectedPromptIds(nextMeta.selectedPromptIds, limits.promptLimit);
+    }
 
     if (validityUpdate.provided) {
       nextMeta.accessExpiresAt = validityUpdate.expiresAt;

@@ -128,50 +128,142 @@ export function isClerkHashRoute(hashValue = '') {
   return /^#\/($|create|sso-callback|verify|factor-|reset-password|protect-check|choose|tasks)/.test(h);
 }
 
+export const PLAN_DURATION_OPTIONS = {
+  '1m': { key: '1m', label: '1 Month', shortLabel: '1 mo', days: 30, validityPreset: '30d', savingsHint: '' },
+  '3m': { key: '3m', label: '3 Months', shortLabel: '3 mo', days: 90, validityPreset: '90d', savingsHint: 'Save ~20%' },
+  '9m': { key: '9m', label: '9 Months', shortLabel: '9 mo', days: 270, validityPreset: '270d', savingsHint: 'Save ~38%' },
+  '1y': { key: '1y', label: '1 Year', shortLabel: '1 yr', days: 365, validityPreset: '365d', savingsHint: 'Save ~45%' }
+};
+
 export const PLAN_CATALOG = {
   free: {
     id: 'free',
-    name: 'Studio Starter',
-    badge: 'FREE',
-    priceLabel: '₹0 / month',
+    name: 'Free Trial',
+    badge: 'TRIAL',
+    categoryLabel: '5 Trial Prompts',
+    promptLimit: 0,
+    isAllAccess: false,
+    priceLabel: '₹0 · 5 Trial Prompts',
+    prices: { '1m': 0, '3m': 0, '9m': 0, '1y': 0 },
     styleLimit: 25,
     orderLimit: 50,
     features: [
-      'Up to 25 custom synced studio styles',
-      'Up to 50 cloud workshop job slips',
-      'Live Mobile <-> Desktop Realtime sync',
-      'Client QR Pass & Digital Order Receipt'
+      '5 free trial prompts (with 21s preview ad)',
+      'Up to 25 synced custom styles',
+      'Up to 50 cloud workshop job slips'
     ]
   },
-  studio_pro: {
-    id: 'studio_pro',
-    name: 'Yashraj Pro Studio',
-    badge: 'PRO',
-    priceLabel: '₹499 / month',
-    styleLimit: 1000,
-    orderLimit: 5000,
+  starter: {
+    id: 'starter',
+    name: 'STARTER PLAN',
+    badge: 'ENTRY PLAN',
+    categoryLabel: 'Selected Prompts',
+    promptLimit: 10,
+    isAllAccess: false,
+    priceLabel: '₹29 / 1 mo',
+    prices: { '1m': 29, '3m': 69, '9m': 149, '1y': 199 },
+    styleLimit: 100,
+    orderLimit: 500,
     features: [
-      'Unlimited studio prompts & mobile photo uploads',
-      'Unlimited cloud job slips & WhatsApp alerts',
-      'Instant multi-device Realtime workshop sync',
-      'Priority AI Auto Take & showroom branding'
+      'Select up to 10 favourite prompts',
+      'Access only selected prompts (ad-free)',
+      'Selection can be changed once per month',
+      'Newly uploaded prompts are not auto-included'
     ]
   },
-  enterprise: {
-    id: 'enterprise',
-    name: 'Multi-Branch Enterprise',
-    badge: 'STUDIO+',
-    priceLabel: '₹1,299 / month',
+  creator: {
+    id: 'creator',
+    name: 'CREATOR PLAN',
+    badge: 'MOST POPULAR',
+    categoryLabel: 'Selected Prompts',
+    promptLimit: 30,
+    isAllAccess: false,
+    priceLabel: '₹49 / 1 mo',
+    prices: { '1m': 49, '3m': 99, '9m': 249, '1y': 349 },
+    styleLimit: 300,
+    orderLimit: 1500,
+    features: [
+      'Select up to 30 favourite prompts',
+      'Access only selected prompts (ad-free)',
+      'Selection can be changed once per month',
+      'Newly uploaded prompts are not auto-included'
+    ]
+  },
+  artist: {
+    id: 'artist',
+    name: 'ARTIST PLAN',
+    badge: 'ADVANCED',
+    categoryLabel: 'Selected Prompts',
+    promptLimit: 50,
+    isAllAccess: false,
+    priceLabel: '₹59 / 1 mo',
+    prices: { '1m': 59, '3m': 149, '9m': 299, '1y': 449 },
+    styleLimit: 500,
+    orderLimit: 3000,
+    features: [
+      'Select up to 50 favourite prompts',
+      'Access only selected prompts (ad-free)',
+      'Selection can be changed once per month',
+      'Newly uploaded prompts are not auto-included'
+    ]
+  },
+  pro_elite: {
+    id: 'pro_elite',
+    name: 'PRO ELITE PLAN',
+    badge: 'BEST VALUE',
+    categoryLabel: 'All Access',
+    promptLimit: null,
+    isAllAccess: true,
+    priceLabel: '₹79 / 1 mo',
+    prices: { '1m': 79, '3m': 199, '9m': 399, '1y': 599 },
     styleLimit: 10000,
     orderLimit: 50000,
     features: [
-      'Everything in Yashraj Pro Studio',
-      'Multi-counter & photographer seat sync',
-      'Dedicated cloud backup & catalog presets',
-      'Custom studio domain & receipt footer'
+      'Unlimited access to all existing prompts',
+      'Unlimited prompt copying & AI Auto Take',
+      'Automatically access newly uploaded prompts',
+      'All future premium categories · No restrictions'
     ]
   }
 };
+
+export function normalizePlanTier(rawTier) {
+  const clean = String(rawTier || '').trim().toLowerCase();
+  if (clean === 'studio_pro' || clean === 'enterprise') return 'pro_elite';
+  if (PLAN_CATALOG[clean]) return clean;
+  return 'free';
+}
+
+export function normalizeBillingDuration(rawDuration) {
+  const clean = String(rawDuration || '').trim().toLowerCase();
+  return PLAN_DURATION_OPTIONS[clean] ? clean : '1m';
+}
+
+export function getPlanPriceMeta(tier, duration = '1m') {
+  const normTier = normalizePlanTier(tier);
+  const dur = PLAN_DURATION_OPTIONS[normalizeBillingDuration(duration)];
+  const plan = PLAN_CATALOG[normTier] || PLAN_CATALOG.starter;
+  const price = Number(plan.prices?.[dur.key] ?? 0);
+  const summaryLabel = price > 0 ? `₹${price} / ${dur.label}` : plan.priceLabel;
+  return {
+    tier: normTier,
+    plan,
+    name: plan.name,
+    badge: plan.badge,
+    categoryLabel: plan.categoryLabel,
+    promptLimit: plan.promptLimit ?? null,
+    isAllAccess: Boolean(plan.isAllAccess),
+    duration: dur.key,
+    durationLabel: dur.label,
+    shortLabel: dur.shortLabel,
+    validityPreset: dur.validityPreset,
+    amount: price,
+    price,
+    priceFormatted: `₹${price}`,
+    priceLabel: summaryLabel,
+    summaryLabel
+  };
+}
 
 function normalizeClientStyle(item) {
   if (!item) return null;
@@ -747,9 +839,10 @@ export class StudioCloudSync {
     const pubMeta = (this.user && this.user.publicMetadata && typeof this.user.publicMetadata === 'object')
       ? this.user.publicMetadata
       : {};
-    const tier = (this.subscription && this.subscription.plan_tier) || pubMeta.planTier || 'free';
-    const base = PLAN_CATALOG[tier] || PLAN_CATALOG.free;
     const isAdmin = this.isAdmin();
+    const rawTier = (this.subscription && this.subscription.plan_tier) || pubMeta.planTier || 'free';
+    const tier = isAdmin ? 'pro_elite' : normalizePlanTier(rawTier);
+    const base = PLAN_CATALOG[tier] || PLAN_CATALOG.free;
     const defaultStatus = isAdmin ? 'active' : 'pending';
     const accessExpiresAt = isAdmin
       ? null
@@ -762,8 +855,42 @@ export class StudioCloudSync {
     const baseStatus = (this.subscription && this.subscription.plan_status) || pubMeta.planStatus || defaultStatus;
     const rawStatus = (isExpired && baseStatus === 'active') ? 'pending' : baseStatus;
     const isAccessAllowed = isAdmin || (rawStatus === 'active' && !isExpired);
+    const billingDuration = normalizeBillingDuration(
+      this.subscription?.billing_duration || pubMeta.billingDuration || pubMeta.paymentProof?.billingDuration || '1m'
+    );
+    const isAllAccess = Boolean(isAdmin || base.isAllAccess);
+    const promptLimit = isAllAccess ? null : (Number(this.subscription?.prompt_limit) || base.promptLimit || 0);
+
+    const rawSelected = Array.isArray(this.subscription?.selected_prompt_ids)
+      ? this.subscription.selected_prompt_ids
+      : (Array.isArray(pubMeta.selectedPromptIds) ? pubMeta.selectedPromptIds : []);
+    const selectedPromptIds = promptLimit && promptLimit > 0
+      ? rawSelected.slice(0, promptLimit)
+      : [];
+
+    const selectionLastChangedAt = this.subscription?.selection_last_changed_at || pubMeta.selectionLastChangedAt || null;
+    const lastChangedMs = selectionLastChangedAt ? Date.parse(String(selectionLastChangedAt)) : NaN;
+    const cooldownMs = 30 * 24 * 60 * 60 * 1000;
+    const computedNextChangeMs = Number.isFinite(lastChangedMs) ? (lastChangedMs + cooldownMs) : NaN;
+    const nextSelectionChangeAt = this.subscription?.next_selection_change_at
+      || (!isAllAccess && Number.isFinite(computedNextChangeMs) && computedNextChangeMs > Date.now()
+        ? new Date(computedNextChangeMs).toISOString()
+        : null);
+    const canModifySelection = isAllAccess || !nextSelectionChangeAt;
+    const durInfo = PLAN_DURATION_OPTIONS[billingDuration];
+    const activePrice = Number(base.prices?.[billingDuration] ?? 0);
+
     return {
       ...base,
+      priceLabel: activePrice > 0 ? `₹${activePrice} / ${durInfo.label}` : base.priceLabel,
+      billingDuration,
+      durationLabel: durInfo.label,
+      isAllAccess,
+      promptLimit,
+      selectedPromptIds,
+      selectionLastChangedAt,
+      nextSelectionChangeAt,
+      canModifySelection,
       status: rawStatus,
       isAdmin,
       isExpired,
@@ -1169,7 +1296,9 @@ export class StudioCloudSync {
 
   async requestSubscriptionUpgrade(planTier, proof = {}) {
     if (!this.user) return { ok: false, error: 'Sign in first' };
-    if (!PLAN_CATALOG[planTier]) return { ok: false, error: 'Invalid plan tier' };
+    const normTier = normalizePlanTier(planTier);
+    const billingDuration = normalizeBillingDuration(proof?.billingDuration || '1m');
+    if (!PLAN_CATALOG[normTier] || normTier === 'free') return { ok: false, error: 'Invalid subscription plan' };
     if (!proof || !proof.receiptDataUrl) {
       return { ok: false, error: 'Please upload your payment receipt screenshot first.' };
     }
@@ -1177,7 +1306,8 @@ export class StudioCloudSync {
     const res = await this.apiFetch('/api/subscription/request', {
       method: 'POST',
       body: {
-        planTier,
+        planTier: normTier,
+        billingDuration,
         utrRef: String(proof.utrRef || '').trim(),
         payerNote: String(proof.payerNote || '').trim(),
         receiptFileName: String(proof.receiptFileName || 'payment-receipt.jpg').trim(),
@@ -1197,6 +1327,33 @@ export class StudioCloudSync {
       subscription: res.data?.subscription || null,
       paymentProof: res.data?.paymentProof || null,
       whatsappNumber: res.data?.whatsappNumber || APPROVAL_WHATSAPP_NUMBER
+    };
+  }
+
+  async saveSelectedPrompts(payload = {}) {
+    if (!this.user) return { ok: false, error: 'Sign in first' };
+    const res = await this.apiFetch('/api/subscription/selections', {
+      method: 'POST',
+      body: payload
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        monthlyCooldownActive: Boolean(res.data?.monthlyCooldownActive),
+        limitExceeded: Boolean(res.data?.limitExceeded),
+        nextSelectionChangeAt: res.data?.nextSelectionChangeAt || null,
+        error: res.data?.error || 'Unable to update selected prompts'
+      };
+    }
+    if (res.data?.subscription) {
+      this.subscription = res.data.subscription;
+      this.notifyAuthChange();
+    }
+    return {
+      ok: true,
+      subscription: res.data?.subscription || this.subscription,
+      cooldownTriggered: Boolean(res.data?.cooldownTriggered)
     };
   }
 

@@ -6,7 +6,20 @@
 
 import QRCode from 'qrcode';
 import { prompts as importedPrompts, CATEGORIES as importedCategories } from './prompts.js';
-import { ADMIN_EMAIL, PUBLIC_CONTACT_EMAIL, APPROVAL_WHATSAPP_NUMBER, APPROVAL_WHATSAPP_DISPLAY, StudioCloudSync, compressImageFileForCloud, isClerkAdminUser } from './src/lib/cloudSync.js';
+import {
+  ADMIN_EMAIL,
+  PUBLIC_CONTACT_EMAIL,
+  APPROVAL_WHATSAPP_NUMBER,
+  APPROVAL_WHATSAPP_DISPLAY,
+  PLAN_CATALOG,
+  PLAN_DURATION_OPTIONS,
+  normalizePlanTier,
+  normalizeBillingDuration,
+  getPlanPriceMeta,
+  StudioCloudSync,
+  compressImageFileForCloud,
+  isClerkAdminUser
+} from './src/lib/cloudSync.js';
 import { initPwaSupport } from './src/lib/pwa.js';
 
 (function () {
@@ -187,14 +200,22 @@ import { initPwaSupport } from './src/lib/pwa.js';
       resolvedUrl: '',
       resolvePromise: null
     },
+    selectedBillingDuration: '1m',
     proProof: {
-      tier: 'studio_pro',
+      tier: 'creator',
+      duration: '1m',
       file: null,
       fileName: '',
       dataUrl: '',
       whatsappUrl: '',
       whatsappText: '',
       submitting: false
+    },
+    selectionPicker: {
+      draftIds: [],
+      searchQuery: '',
+      filterMode: 'all',
+      saving: false
     },
     adminReceiptObjectUrl: '',
     adminReceiptLoadedKey: ''
@@ -301,7 +322,23 @@ import { initPwaSupport } from './src/lib/pwa.js';
     accountSyncActionBar: document.getElementById('accountSyncActionBar'),
     btnSyncLocalToCloud: document.getElementById('btnSyncLocalToCloud'),
     lblActivePlanCaption: document.getElementById('lblActivePlanCaption'),
+    planDurationTabs: document.getElementById('planDurationTabs'),
     subscriptionTiersGrid: document.getElementById('subscriptionTiersGrid'),
+    selectedPromptsManagerBox: document.getElementById('selectedPromptsManagerBox'),
+    lblSelectedManagerTitle: document.getElementById('lblSelectedManagerTitle'),
+    lblSelectedManagerSub: document.getElementById('lblSelectedManagerSub'),
+    btnOpenSelectedPicker: document.getElementById('btnOpenSelectedPicker'),
+    selectedPromptsModal: document.getElementById('selectedPromptsModal'),
+    selectionPickerCloseBtn: document.getElementById('selectionPickerCloseBtn'),
+    lblSelectionPickerPlan: document.getElementById('lblSelectionPickerPlan'),
+    lblSelectionPickerRuleNote: document.getElementById('lblSelectionPickerRuleNote'),
+    lblSelectionPickerCounter: document.getElementById('lblSelectionPickerCounter'),
+    txtSelectionPickerSearch: document.getElementById('txtSelectionPickerSearch'),
+    selectionPickerFilterTabs: document.getElementById('selectionPickerFilterTabs'),
+    selectionPickerCooldownBanner: document.getElementById('selectionPickerCooldownBanner'),
+    selectionPickerGrid: document.getElementById('selectionPickerGrid'),
+    btnCancelSelectionPicker: document.getElementById('btnCancelSelectionPicker'),
+    btnSaveSelectionPicker: document.getElementById('btnSaveSelectionPicker'),
     proPaymentProofModal: document.getElementById('proPaymentProofModal'),
     proProofCloseBtn: document.getElementById('proProofCloseBtn'),
     lblProProofPlanBadge: document.getElementById('lblProProofPlanBadge'),
@@ -357,6 +394,8 @@ import { initPwaSupport } from './src/lib/pwa.js';
     feedTitleHeading: document.getElementById('feedTitleHeading'),
     feedFreeTrialPill: document.getElementById('feedFreeTrialPill'),
     lblFeedFreeTrialText: document.getElementById('lblFeedFreeTrialText'),
+    feedSelectedPlanPill: document.getElementById('feedSelectedPlanPill'),
+    lblFeedSelectedPlanText: document.getElementById('lblFeedSelectedPlanText'),
     profileSavedCount: document.getElementById('profileSavedCount'),
     profileHistoryCount: document.getElementById('profileHistoryCount'),
 
@@ -494,6 +533,8 @@ import { initPwaSupport } from './src/lib/pwa.js';
     modalVarsBody: document.getElementById('modalVarsBody'),
     modalVarsGrid: document.getElementById('modalVarsGrid'),
     lblModalLockDesc: document.getElementById('lblModalLockDesc'),
+    btnModalSelectPrompt: document.getElementById('btnModalSelectPrompt'),
+    lblModalSelectPromptBtn: document.getElementById('lblModalSelectPromptBtn'),
     btnModalLockAccount: document.getElementById('btnModalLockAccount'),
     lblModalLockAccountBtn: document.getElementById('lblModalLockAccountBtn'),
     modalSubscriptionLockedCard: document.getElementById('modalSubscriptionLockedCard'),
@@ -536,6 +577,10 @@ import { initPwaSupport } from './src/lib/pwa.js';
     adminInspCustomDate: document.getElementById('adminInspCustomDate'),
     adminInspExpiryReadout: document.getElementById('adminInspExpiryReadout'),
     btnAdminApplyValidity: document.getElementById('btnAdminApplyValidity'),
+    adminInspSelectionBox: document.getElementById('adminInspSelectionBox'),
+    adminInspSelectionReadout: document.getElementById('adminInspSelectionReadout'),
+    lblAdminInspSelectionCooldown: document.getElementById('lblAdminInspSelectionCooldown'),
+    btnAdminResetSelectionLock: document.getElementById('btnAdminResetSelectionLock'),
     adminInspPaymentProofBox: document.getElementById('adminInspPaymentProofBox'),
     lblAdminInspProofReqId: document.getElementById('lblAdminInspProofReqId'),
     lblAdminInspProofMeta: document.getElementById('lblAdminInspProofMeta'),
@@ -1081,9 +1126,29 @@ import { initPwaSupport } from './src/lib/pwa.js';
     return merged;
   }
 
+  function formatShortCooldownDate(isoStr) {
+    if (!isoStr) return 'next month';
+    const ms = Date.parse(String(isoStr));
+    if (!Number.isFinite(ms)) return 'next month';
+    return new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
   function getPromptAccessState() {
     if (typeof cloudSync === 'undefined' || !cloudSync.user) {
-      return { allowed: false, status: 'signed_out', isAdmin: false, isExpired: false, accessExpiresAt: null };
+      return {
+        allowed: false,
+        status: 'signed_out',
+        isAdmin: false,
+        isExpired: false,
+        accessExpiresAt: null,
+        planId: 'free',
+        planName: 'Free Trial',
+        isAllAccess: false,
+        promptLimit: 0,
+        selectedPromptIds: [],
+        canModifySelection: true,
+        nextSelectionChangeAt: null
+      };
     }
     const plan = cloudSync.getActivePlanMeta();
     return {
@@ -1091,8 +1156,61 @@ import { initPwaSupport } from './src/lib/pwa.js';
       status: plan.status || 'pending',
       isAdmin: Boolean(plan.isAdmin),
       isExpired: Boolean(plan.isExpired),
-      accessExpiresAt: plan.accessExpiresAt || null
+      accessExpiresAt: plan.accessExpiresAt || null,
+      planId: plan.id || 'free',
+      planName: plan.name || 'Free Trial',
+      isAllAccess: Boolean(plan.isAllAccess),
+      promptLimit: plan.promptLimit ?? null,
+      selectedPromptIds: Array.isArray(plan.selectedPromptIds) ? plan.selectedPromptIds : [],
+      canModifySelection: Boolean(plan.canModifySelection),
+      nextSelectionChangeAt: plan.nextSelectionChangeAt || null
     };
+  }
+
+  function isSelectedPromptsPlan(access = getPromptAccessState()) {
+    return Boolean(access && access.allowed && !access.isAdmin && !access.isAllAccess && Number(access.promptLimit) > 0);
+  }
+
+  function getSelectedPromptIdSet(access = getPromptAccessState()) {
+    return new Set((Array.isArray(access?.selectedPromptIds) ? access.selectedPromptIds : []).map(id => String(id)));
+  }
+
+  function hasPromptAccessForPin(pin) {
+    if (!pin) return false;
+    const access = getPromptAccessState();
+    if (!access.allowed) return false;
+    if (access.isAdmin || access.isAllAccess) return true;
+    return getSelectedPromptIdSet(access).has(String(pin.id));
+  }
+
+  function syncCardSelectionBadgesInDom() {
+    const access = getPromptAccessState();
+    const restrictedMode = isSelectedPromptsPlan(access);
+    const selectedSet = restrictedMode ? getSelectedPromptIdSet(access) : null;
+
+    document.querySelectorAll('.pin-card[data-pin-id]').forEach(card => {
+      const pinId = String(card.getAttribute('data-pin-id') || '');
+      const media = card.querySelector('.pin-media-container');
+      let chip = card.querySelector('.pin-unselected-chip');
+
+      if (!restrictedMode) {
+        card.classList.remove('is-prompt-selected', 'is-prompt-unselected');
+        if (chip) chip.remove();
+        return;
+      }
+
+      const isSel = selectedSet.has(pinId);
+      card.classList.toggle('is-prompt-selected', isSel);
+      card.classList.toggle('is-prompt-unselected', !isSel);
+      if (media) {
+        if (!chip) {
+          chip = document.createElement('span');
+          chip.className = 'pin-unselected-chip';
+          media.appendChild(chip);
+        }
+        chip.textContent = isSel ? 'Selected ✓' : 'Locked · Not Selected';
+      }
+    });
   }
 
   function getFreeTrialState() {
@@ -1147,6 +1265,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
 
   function updateFreeTrialIndicators() {
     const trial = getFreeTrialState();
+    const access = trial.access;
     if (dom.feedFreeTrialPill) {
       const ctaEl = dom.feedFreeTrialPill.querySelector('.free-trial-cta');
       if (trial.isPaid || trial.blockedByAccountStatus) {
@@ -1163,10 +1282,28 @@ import { initPwaSupport } from './src/lib/pwa.js';
         dom.feedFreeTrialPill.classList.toggle('is-exhausted', trial.exhausted);
         if (dom.lblFeedFreeTrialText) {
           dom.lblFeedFreeTrialText.textContent = trial.exhausted
-            ? `Free Trial Used (${trial.limit}/${trial.limit}) · Upgrade for Unlimited`
+            ? `Free Trial Used (${trial.limit}/${trial.limit}) · Upgrade for Plan Access`
             : `Free Trial · ${trial.remaining} of ${trial.limit} prompts left (21s ad)`;
         }
-        if (ctaEl) ctaEl.textContent = 'Go Ad-Free →';
+        if (ctaEl) ctaEl.textContent = 'View Plans →';
+      }
+    }
+    if (dom.feedSelectedPlanPill) {
+      if (trial.isPaid && isSelectedPromptsPlan(access)) {
+        const selectedCount = access.selectedPromptIds.length;
+        const limit = access.promptLimit || 10;
+        const ctaEl = dom.feedSelectedPlanPill.querySelector('.free-trial-cta');
+        dom.feedSelectedPlanPill.style.display = 'inline-flex';
+        if (dom.lblFeedSelectedPlanText) {
+          dom.lblFeedSelectedPlanText.textContent = `${access.planName} · ${selectedCount} / ${limit} Selected`;
+        }
+        if (ctaEl) {
+          ctaEl.textContent = selectedCount < limit
+            ? 'Pick Prompts →'
+            : (access.canModifySelection ? 'Manage →' : 'Pro Elite →');
+        }
+      } else {
+        dom.feedSelectedPlanPill.style.display = 'none';
       }
     }
     if (dom.modalFreeTrialBanner && dom.lblModalFreeTrialCount) {
@@ -1179,22 +1316,38 @@ import { initPwaSupport } from './src/lib/pwa.js';
     }
   }
 
-  function enforceLockedPromptAction(actionLabel = 'Prompt access') {
+  function enforceLockedPromptAction(actionLabel = 'Prompt access', pin = null) {
     const trial = getFreeTrialState();
     const access = trial.access;
-    if (trial.isPaid || trial.canUseTrial) return true;
+    if (trial.isPaid) {
+      if (!pin || hasPromptAccessForPin(pin)) return true;
+      const selectedCount = access.selectedPromptIds.length;
+      const limit = access.promptLimit || 10;
+      if (selectedCount < limit) {
+        showToast(`Not in your ${limit} Selected Prompts (${selectedCount}/${limit} used). Select this prompt or open Manage Prompts.`);
+        openSelectedPromptsPicker(pin.id);
+      } else if (access.canModifySelection) {
+        showToast(`All ${limit} slots are full. Swap a prompt (1 change/month) or upgrade to PRO ELITE.`);
+        openSelectedPromptsPicker();
+      } else {
+        showToast(`${limit}/${limit} prompts locked until ${formatShortCooldownDate(access.nextSelectionChangeAt)}. Upgrade to PRO ELITE PLAN for unlimited access.`);
+        openAccountPlanModal();
+      }
+      return false;
+    }
+    if (trial.canUseTrial) return true;
     if (trial.requiresSignIn || access.status === 'signed_out') {
-      showToast(`Sign in to unlock your ${trial.limit} Free Trial prompts (with 21s preview ad) or request Yashraj Pro.`);
+      showToast(`Sign in to unlock your ${trial.limit} Free Trial prompts (with 21s preview ad) or choose a Subscription Plan.`);
       openClerkAuthModal('signIn');
       return false;
     }
     if (trial.exhausted) {
-      showToast(`Free trial complete (${trial.limit}/${trial.limit} used)! Request Yashraj Pro approval from Studio Admin for unlimited ad-free prompts.`);
+      showToast(`Free trial complete (${trial.limit}/${trial.limit} used)! Choose Starter, Creator, Artist, or Pro Elite for ad-free access.`);
       openAccountPlanModal();
       return false;
     }
     const msg = access.isExpired
-      ? `${actionLabel} locked — your access validity period has expired. Contact Studio Admin to renew.`
+      ? `${actionLabel} locked — your access validity period has expired. Please renew your plan.`
       : (access.status === 'pending'
         ? `${actionLabel} locked — your account is awaiting manual approval from Studio Admin.`
         : `${actionLabel} locked — your access is currently paused by Studio Admin.`);
@@ -1501,7 +1654,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
     const trialAfter = getFreeTrialState();
     const remainMsg = trialAfter.remaining > 0
       ? `${trialAfter.remaining} of ${trialAfter.limit} free prompts left.`
-      : `Free trial complete (${trialAfter.limit}/${trialAfter.limit} used). Upgrade to Yashraj Pro for unlimited ad-free prompts.`;
+      : `Free trial complete (${trialAfter.limit}/${trialAfter.limit} used). Upgrade to Starter, Creator, Artist, or Pro Elite for ad-free access.`;
 
     const resolveFn = state.adGate.resolvePromise;
 
@@ -1733,9 +1886,11 @@ import { initPwaSupport } from './src/lib/pwa.js';
     const trial = getFreeTrialState();
     const pin = options.pin || getAllPrompts().find(p => Number(p.id) === Number(pinId)) || null;
 
-    if (!trial.isPaid) {
+    if (trial.isPaid) {
+      if (!enforceLockedPromptAction('Prompt copy', pin)) return false;
+    } else {
       if (!trial.canUseTrial) {
-        enforceLockedPromptAction('Prompt copy');
+        enforceLockedPromptAction('Prompt copy', pin);
         return false;
       }
       // Strictly gate behind the 21s unskippable ad — prompt is NOT copied until ad finishes
@@ -1976,7 +2131,8 @@ import { initPwaSupport } from './src/lib/pwa.js';
   // AI AUTO TAKE ENGINE (Takes prompt directly to external AI App without copy-paste)
   // ==========================================================================
   function copyPromptSync(promptText, pinId, options = {}) {
-    if (pinId && !enforceLockedPromptAction('Prompt copy')) return false;
+    const targetPin = options.pin || (pinId ? getAllPrompts().find(p => Number(p.id) === Number(pinId)) : null);
+    if (pinId && !enforceLockedPromptAction('Prompt copy', targetPin)) return false;
     const clean = cleanPromptForAi(promptText);
     let copied = false;
     try {
@@ -2054,12 +2210,12 @@ import { initPwaSupport } from './src/lib/pwa.js';
   }
 
   function openAiLauncherModal(pin) {
-    if (!enforceLockedPromptAction('AI Auto Take')) return;
+    if (!enforceLockedPromptAction('AI Auto Take', pin)) return;
     if (!pin) return;
     state.activeTargetPin = pin;
     if (dom.aiLauncherPromptPreview) {
       const trial = getFreeTrialState();
-      const isPinUnlocked = trial.isPaid || state.trialUnlockedPinIds.has(Number(pin.id));
+      const isPinUnlocked = (trial.isPaid && hasPromptAccessForPin(pin)) || state.trialUnlockedPinIds.has(Number(pin.id));
       if (!isPinUnlocked) {
         dom.aiLauncherPromptPreview.textContent = `Free Trial (${trial.remaining} of ${trial.limit} left): Pick an AI app below — your prompt unlocks & launches right after the 21s Yashraj Frames preview ad.`;
       } else {
@@ -2084,9 +2240,11 @@ import { initPwaSupport } from './src/lib/pwa.js';
 
   function executeAiAutoTake(pin, targetKey) {
     const trial = getFreeTrialState();
-    if (!trial.isPaid) {
+    if (trial.isPaid) {
+      if (!enforceLockedPromptAction('AI Auto Take redirect', pin)) return;
+    } else {
       if (!trial.canUseTrial) {
-        enforceLockedPromptAction('AI Auto Take redirect');
+        enforceLockedPromptAction('AI Auto Take redirect', pin);
         return;
       }
       if (!pin) return;
@@ -2106,7 +2264,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
     const cleanPrompt = cleanPromptForAi(pin.prompt);
 
     // Synchronous clipboard copy BEFORE opening tab so browser user activation is preserved
-    copyPromptSync(cleanPrompt, pin.id, { skipTelemetry: true });
+    copyPromptSync(cleanPrompt, pin.id, { skipTelemetry: true, pin });
 
     if (typeof cloudSync !== 'undefined' && cloudSync.user) {
       cloudSync.recordPromptUsage({
@@ -2150,7 +2308,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
   }
 
   function handleAiAutoTake(pin) {
-    if (!enforceLockedPromptAction('AI Auto Take')) return;
+    if (!enforceLockedPromptAction('AI Auto Take', pin)) return;
     if (!pin) return;
     state.activeTargetPin = pin;
 
@@ -2340,7 +2498,6 @@ import { initPwaSupport } from './src/lib/pwa.js';
   }
 
   function handleFramingAiAutoTake() {
-    if (!enforceLockedPromptAction('AI Auto Take')) return;
     const allPins = getAllPrompts();
     const pin = state.framing.activePinId
       ? allPins.find(p => p.id === state.framing.activePinId)
@@ -2350,6 +2507,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
       showToast('Please select a studio style first');
       return;
     }
+    if (!enforceLockedPromptAction('AI Auto Take', pin)) return;
 
     const sizeInfo = SIZE_NAMES[state.framing.size] || SIZE_NAMES['16x24'];
     const printSpecAddition = ` --ar ${sizeInfo.aspect.replace(':', ':')} [Suitable for physical framing in ${sizeInfo.label} frame, 300 DPI high resolution fine-art print, leave 5% margin for frame moulding bevel]`;
@@ -2421,8 +2579,11 @@ import { initPwaSupport } from './src/lib/pwa.js';
 
     const { category, q, queryKey } = getActiveCloudQueryParams();
     const offset = append ? state.cloudStyles.offset : 0;
-    const isUnlockedNow = isPromptAccessAllowed();
-    const cacheKey = `${queryKey}::${isUnlockedNow ? '1' : '0'}`;
+    const accessSnapshot = getPromptAccessState();
+    const selectionSig = accessSnapshot.isAllAccess
+      ? 'all'
+      : (accessSnapshot.selectedPromptIds || []).join(',');
+    const cacheKey = `${queryKey}::${accessSnapshot.allowed ? '1' : '0'}::${accessSnapshot.planId}::${selectionSig}`;
 
     if (reset && !append) {
       const cached = state.cloudStyles.page0Cache.get(cacheKey);
@@ -2541,7 +2702,10 @@ import { initPwaSupport } from './src/lib/pwa.js';
         if (stylesPageMeta) {
           state.cloudStyles.offset = stylesPageMeta.nextOffset;
           state.cloudStyles.hasMore = Boolean(stylesPageMeta.hasMore);
-          state.cloudStyles.page0Cache.set(`All||::${stylesPageMeta.promptUnlocked ? '1' : '0'}`, {
+          const bootAccess = getPromptAccessState();
+          const bootSelSig = bootAccess.isAllAccess ? 'all' : (bootAccess.selectedPromptIds || []).join(',');
+          const bootCacheKey = `All||::${bootAccess.allowed ? '1' : '0'}::${bootAccess.planId}::${bootSelSig}`;
+          state.cloudStyles.page0Cache.set(bootCacheKey, {
             fetchedAt: Date.now(),
             styles,
             nextOffset: stylesPageMeta.nextOffset,
@@ -2694,6 +2858,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
     document.body.classList.toggle('is-admin-user', adminAllowed);
     document.body.classList.toggle('free-trial-active', trial.canUseTrial);
     updateFreeTrialIndicators();
+    syncCardSelectionBadgesInDom();
 
     // Admin entrypoints — STRICTLY shown only when logged in as yashrajart1999@gmail.com
     if (dom.btnHeaderAdmin) {
@@ -2718,13 +2883,17 @@ import { initPwaSupport } from './src/lib/pwa.js';
       if (!user) {
         dom.lblHeaderPlanBadge.textContent = 'Sign In';
       } else if (plan.status === 'paused') {
-        dom.lblHeaderPlanBadge.textContent = `${plan.badge} · Paused`;
+        dom.lblHeaderPlanBadge.textContent = `${plan.name} · Paused`;
       } else if (plan.isExpired) {
-        dom.lblHeaderPlanBadge.textContent = `${plan.badge} · Expired`;
+        dom.lblHeaderPlanBadge.textContent = `${plan.name} · Expired`;
       } else if (plan.status === 'pending') {
         dom.lblHeaderPlanBadge.textContent = `${plan.badge} · Pending`;
+      } else if (adminAllowed) {
+        dom.lblHeaderPlanBadge.textContent = `${plan.name} · Admin`;
+      } else if (isSelectedPromptsPlan({ allowed: trial.isPaid, isAdmin: plan.isAdmin, isAllAccess: plan.isAllAccess, promptLimit: plan.promptLimit })) {
+        dom.lblHeaderPlanBadge.textContent = `${plan.name.replace(' PLAN', '')} · ${plan.selectedPromptIds.length}/${plan.promptLimit}`;
       } else {
-        dom.lblHeaderPlanBadge.textContent = adminAllowed ? `${plan.badge} · Admin` : `${plan.badge} · Synced`;
+        dom.lblHeaderPlanBadge.textContent = `${plan.name.replace(' PLAN', '')} · All Access`;
       }
     }
     if (dom.btnHeaderAccount) {
@@ -2793,9 +2962,12 @@ import { initPwaSupport } from './src/lib/pwa.js';
     }
     if (dom.lblActivePlanCaption) {
       const statusLabel = plan.status === 'paused' ? 'Paused' : (plan.status === 'pending' ? 'Pending Approval' : 'Active');
+      const scopeHint = plan.isAllAccess
+        ? 'All Access (Unlimited)'
+        : (plan.promptLimit > 0 ? `${plan.selectedPromptIds.length}/${plan.promptLimit} Selected Prompts` : plan.categoryLabel);
       dom.lblActivePlanCaption.textContent = user
-        ? `Current plan: ${plan.name} (${plan.priceLabel}) · ${statusLabel}`
-        : `Current plan: ${plan.name} (${plan.priceLabel})`;
+        ? `Current plan: ${plan.name} (${scopeHint}) · ${statusLabel}`
+        : 'Sign in & choose a plan + billing duration';
     }
     if (dom.accountSignedOutBox && dom.accountSignedInBox) {
       dom.accountSignedOutBox.style.display = user ? 'none' : 'block';
@@ -2828,7 +3000,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
             });
             dom.lblAccountStatusMsg.textContent = `${valSummary.text}. Your account has been automatically locked. Contact Studio Admin (${PUBLIC_CONTACT_EMAIL}) to extend your validity.`;
           } else if (plan.status === 'pending') {
-            dom.lblAccountStatusMsg.textContent = `Your account is queued for manual verification by Studio Admin (${PUBLIC_CONTACT_EMAIL}). Once approved, prompt viewing, copying, and AI Auto Take unlock automatically.`;
+            dom.lblAccountStatusMsg.textContent = `Your account is queued for manual verification by Studio Admin (${PUBLIC_CONTACT_EMAIL}). Once approved, your selected plan unlocks automatically.`;
           } else {
             dom.lblAccountStatusMsg.textContent = `Prompt viewing, copying, and AI Auto Take redirects are disabled while paused. Contact Studio Admin (${PUBLIC_CONTACT_EMAIL}) to reactivate.`;
           }
@@ -2874,41 +3046,101 @@ import { initPwaSupport } from './src/lib/pwa.js';
       }
     }
 
+    // Selected Prompts Manager Box (Visible to active Starter / Creator / Artist users)
+    const showSelManager = Boolean(
+      user && isSelectedPromptsPlan({
+        allowed: trial.isPaid,
+        isAdmin: plan.isAdmin,
+        isAllAccess: plan.isAllAccess,
+        promptLimit: plan.promptLimit
+      })
+    );
+    if (dom.selectedPromptsManagerBox) {
+      dom.selectedPromptsManagerBox.style.display = showSelManager ? 'block' : 'none';
+      if (showSelManager) {
+        const selCount = plan.selectedPromptIds.length;
+        const limit = plan.promptLimit || 10;
+        const openSlots = Math.max(0, limit - selCount);
+        if (dom.lblSelectedManagerTitle) {
+          dom.lblSelectedManagerTitle.textContent = `My Selected Prompts: ${selCount} / ${limit} (${plan.name})`;
+        }
+        if (dom.lblSelectedManagerSub) {
+          if (openSlots > 0) {
+            dom.lblSelectedManagerSub.textContent = `${openSlots} open slot${openSlots === 1 ? '' : 's'} remaining. Selection swaps are allowed once per month; newly uploaded prompts are not auto-included.`;
+          } else if (plan.canModifySelection) {
+            dom.lblSelectedManagerSub.textContent = 'Monthly change available · You can swap prompts once every 30 days. Newly uploaded prompts are not auto-included.';
+          } else {
+            dom.lblSelectedManagerSub.textContent = `All ${limit} prompts locked until ${formatShortCooldownDate(plan.nextSelectionChangeAt)} · Upgrade to PRO ELITE PLAN for unlimited all-access.`;
+          }
+        }
+      }
+    }
+
+    // Multi-duration tabs sync
+    const activeDurKey = normalizeBillingDuration(state.selectedBillingDuration);
+    state.selectedBillingDuration = activeDurKey;
+    if (dom.planDurationTabs) {
+      dom.planDurationTabs.querySelectorAll('[data-billing-duration]').forEach(btn => {
+        const isMatch = btn.getAttribute('data-billing-duration') === activeDurKey;
+        btn.classList.toggle('active', isMatch);
+        btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+      });
+    }
+
     if (dom.subscriptionTiersGrid) {
+      const currentTier = normalizePlanTier(plan.id);
+      const activeDurMeta = PLAN_DURATION_OPTIONS[activeDurKey] || PLAN_DURATION_OPTIONS['1m'];
       dom.subscriptionTiersGrid.querySelectorAll('.plan-tier-card').forEach(card => {
-        const tier = card.getAttribute('data-tier');
-        const isCurrent = tier === plan.id;
+        const tier = normalizePlanTier(card.getAttribute('data-tier'));
+        const tierCatalog = PLAN_CATALOG[tier] || PLAN_CATALOG.starter;
+        const priceMeta = getPlanPriceMeta(tier, activeDurKey);
+        const isCurrent = Boolean(user && tier === currentTier);
         card.classList.toggle('is-current', isCurrent);
+
+        const priceEl = card.querySelector(`[data-tier-price="${tier}"]`) || card.querySelector('.plan-tier-price');
+        if (priceEl) {
+          priceEl.innerHTML = `₹${priceMeta.amount}<small>/${activeDurMeta.shortLabel}</small>`;
+        }
+
         const stateBadge = card.querySelector('[data-tier-state]');
         if (stateBadge) {
           if (isCurrent) {
             stateBadge.textContent = plan.status === 'paused'
               ? 'Current Plan (Paused)'
-              : (plan.status === 'pending' ? 'Pending Approval' : 'Active Plan');
+              : (plan.status === 'pending'
+                ? 'Pending Approval'
+                : (tier === 'pro_elite' ? 'Active · All Access' : `Active · ${plan.selectedPromptIds.length}/${plan.promptLimit} Prompts`));
           } else {
-            stateBadge.textContent = tier === 'free' ? 'Starter Tier' : 'Ready for Approval';
+            const p = tierCatalog.prices || {};
+            stateBadge.textContent = `₹${p['1m']} · ₹${p['3m']} · ₹${p['9m']} · ₹${p['1y']}`;
           }
         }
+
         const reqBtn = card.querySelector('[data-request-tier]');
         if (reqBtn) {
           const hasReceipt = Boolean(cloudSync.subscription?.payment_proof?.receiptAttached);
+          const shortPlanLabel = tierCatalog.name.replace(' PLAN', '');
           if (!user) {
             reqBtn.disabled = false;
-            reqBtn.textContent = tier === 'studio_pro' ? 'Request Pro Approval' : 'Request Enterprise Approval';
-          } else if (isCurrent && plan.status === 'active') {
+            reqBtn.textContent = `Get ${shortPlanLabel} · ₹${priceMeta.amount}`;
+          } else if (isCurrent && plan.status === 'active' && normalizeBillingDuration(plan.billingDuration) === activeDurKey) {
             reqBtn.disabled = true;
             reqBtn.textContent = 'Approved & Active';
           } else if (isCurrent && plan.status === 'pending') {
             reqBtn.disabled = false;
             reqBtn.textContent = hasReceipt
               ? 'Resend Receipt on WhatsApp'
-              : (tier === 'studio_pro' ? 'Upload Receipt & Request Pro' : 'Upload Receipt & Request Enterprise');
+              : `Upload Receipt · ₹${priceMeta.amount}`;
           } else {
             reqBtn.disabled = false;
-            reqBtn.textContent = tier === 'studio_pro' ? 'Request Pro Approval' : 'Request Enterprise Approval';
+            reqBtn.textContent = `Choose ${shortPlanLabel} · ₹${priceMeta.amount}`;
           }
         }
       });
+    }
+
+    if (dom.selectedPromptsModal && dom.selectedPromptsModal.classList.contains('active')) {
+      renderSelectedPromptsPicker();
     }
 
     // Live-lock or unlock open pin modal immediately if Realtime changed subscription status
@@ -2922,11 +3154,19 @@ import { initPwaSupport } from './src/lib/pwa.js';
     }
   }
 
-  function getProTierMeta(tier) {
-    if (tier === 'enterprise') {
-      return { id: 'enterprise', name: 'Multi-Branch Enterprise', price: '₹1,299/mo' };
-    }
-    return { id: 'studio_pro', name: 'Yashraj Pro Studio', price: '₹499/mo' };
+  function getProTierMeta(tier, duration = state.selectedBillingDuration) {
+    const meta = getPlanPriceMeta(tier, duration);
+    return {
+      id: meta.tier,
+      name: meta.name,
+      badge: meta.badge,
+      categoryLabel: meta.categoryLabel,
+      promptLimit: meta.promptLimit,
+      duration: meta.duration,
+      durationLabel: meta.durationLabel,
+      amount: meta.amount,
+      price: meta.priceLabel
+    };
   }
 
   function setProProofError(message) {
@@ -2952,15 +3192,16 @@ import { initPwaSupport } from './src/lib/pwa.js';
     if (dom.lblProReceiptFileMeta) dom.lblProReceiptFileMeta.textContent = '';
   }
 
-  function openProPaymentProofModal(tier) {
+  function openProPaymentProofModal(tier, duration = state.selectedBillingDuration) {
     if (!dom.proPaymentProofModal) return;
     if (!cloudSync.user) {
       closeAccountPlanModal();
       void openClerkAuthModal('signIn');
       return;
     }
-    const tierMeta = getProTierMeta(tier);
+    const tierMeta = getProTierMeta(tier, duration);
     state.proProof.tier = tierMeta.id;
+    state.proProof.duration = tierMeta.duration;
     state.proProof.submitting = false;
     state.proProof.whatsappUrl = '';
     state.proProof.whatsappText = '';
@@ -3043,13 +3284,14 @@ import { initPwaSupport } from './src/lib/pwa.js';
     }
   }
 
-  function buildProWhatsAppMessage({ userName, userEmail, planName, planPrice, requestId, utrRef, payerNote, receiptUrl }) {
+  function buildProWhatsAppMessage({ userName, userEmail, planName, planPrice, durationLabel, requestId, utrRef, payerNote, receiptUrl }) {
     const lines = [
       '*YASHRAJ FRAMES - AI STUDIO*',
-      '*Pro Approval Request + Payment Receipt*',
+      '*Subscription Plan Approval + Payment Receipt*',
       '',
       `Request ID: ${requestId || 'PENDING'}`,
-      `Plan: ${planName} (${planPrice})`,
+      `Plan: ${planName}`,
+      `Duration & Price: ${durationLabel ? `${durationLabel} · ` : ''}${planPrice}`,
       `Name: ${userName || 'Studio User'}`,
       `Account Email: ${userEmail || 'N/A'}`
     ];
@@ -3061,7 +3303,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
       lines.push(receiptUrl);
     }
     lines.push('');
-    lines.push('Please verify my payment receipt and approve Pro access.');
+    lines.push('Please verify my payment receipt and approve my plan access.');
     return lines.join('\n');
   }
 
@@ -3073,7 +3315,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
       return;
     }
     if (!state.proProof.dataUrl) {
-      setProProofError('Payment receipt or screenshot is required before sending your Pro approval request.');
+      setProProofError('Payment receipt or screenshot is required before sending your approval request.');
       if (dom.proReceiptDropzone) {
         dom.proReceiptDropzone.classList.add('has-error');
         dom.proReceiptDropzone.focus();
@@ -3081,7 +3323,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
       return;
     }
 
-    const tierMeta = getProTierMeta(state.proProof.tier);
+    const tierMeta = getProTierMeta(state.proProof.tier, state.proProof.duration || state.selectedBillingDuration);
     const utrRef = (dom.inputProUtrRef?.value || '').trim().slice(0, 64);
     const payerNote = (dom.inputProPayerNote?.value || '').trim().slice(0, 160);
 
@@ -3093,6 +3335,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
     }
 
     const res = await cloudSync.requestSubscriptionUpgrade(tierMeta.id, {
+      billingDuration: tierMeta.duration,
       utrRef,
       payerNote,
       receiptFileName: state.proProof.fileName || 'payment-receipt.jpg',
@@ -3119,6 +3362,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
       userEmail: cloudSync.user.email || cloudSync.user.id || '',
       planName: tierMeta.name,
       planPrice: tierMeta.price,
+      durationLabel: tierMeta.durationLabel,
       requestId,
       utrRef,
       payerNote,
@@ -3178,9 +3422,202 @@ import { initPwaSupport } from './src/lib/pwa.js';
   function closeAccountPlanModal() {
     if (!dom.accountPlanModal) return;
     dom.accountPlanModal.classList.remove('active');
-    if (!state.activeModalPin) {
+    if (!state.activeModalPin && (!dom.selectedPromptsModal || !dom.selectedPromptsModal.classList.contains('active'))) {
       document.body.style.overflow = '';
     }
+  }
+
+  function openSelectedPromptsPicker(preselectPinId = null) {
+    if (!dom.selectedPromptsModal) return;
+    if (!cloudSync.user) {
+      openClerkAuthModal('signIn');
+      return;
+    }
+    const access = getPromptAccessState();
+    if (!isSelectedPromptsPlan(access)) {
+      if (access.isAdmin || access.isAllAccess) {
+        showToast(`${access.planName} includes unlimited access to all prompts with no selection limits.`);
+      } else {
+        openAccountPlanModal();
+      }
+      return;
+    }
+
+    const limit = access.promptLimit || 10;
+    const draft = (access.selectedPromptIds || []).map(id => String(id));
+    if (preselectPinId !== null && preselectPinId !== undefined) {
+      const targetStr = String(preselectPinId);
+      if (!draft.includes(targetStr) && draft.length < limit) {
+        draft.push(targetStr);
+      }
+    }
+    state.selectionPicker.draftIds = draft;
+    state.selectionPicker.searchQuery = '';
+    state.selectionPicker.filterMode = 'all';
+    state.selectionPicker.saving = false;
+
+    if (dom.txtSelectionPickerSearch) dom.txtSelectionPickerSearch.value = '';
+    if (dom.selectionPickerFilterTabs) {
+      dom.selectionPickerFilterTabs.querySelectorAll('.sel-filter-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-sel-filter') === 'all');
+      });
+    }
+
+    renderSelectedPromptsPicker();
+    dom.selectedPromptsModal.classList.add('active');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeSelectedPromptsPicker() {
+    if (!dom.selectedPromptsModal) return;
+    dom.selectedPromptsModal.classList.remove('active');
+    if (!state.activeModalPin && (!dom.accountPlanModal || !dom.accountPlanModal.classList.contains('active'))) {
+      document.body.style.overflow = '';
+    }
+  }
+
+  function renderSelectedPromptsPicker() {
+    if (!dom.selectionPickerGrid) return;
+    const access = getPromptAccessState();
+    const limit = access.promptLimit || 10;
+    const savedSet = new Set((access.selectedPromptIds || []).map(String));
+    const draftIds = state.selectionPicker.draftIds.map(String);
+    const draftSet = new Set(draftIds);
+    const hasSwapOrRemoval = (access.selectedPromptIds || []).some(id => !draftSet.has(String(id)));
+
+    if (dom.lblSelectionPickerPlan) {
+      dom.lblSelectionPickerPlan.textContent = `${access.planName} · ${limit} Prompts`;
+    }
+    if (dom.lblSelectionPickerCounter) {
+      dom.lblSelectionPickerCounter.textContent = `${draftIds.length} / ${limit} Selected`;
+    }
+    if (dom.lblSelectionPickerRuleNote) {
+      dom.lblSelectionPickerRuleNote.textContent = `Pick up to ${limit} favourite prompts. Selection changes are allowed once per month; newly uploaded prompts are not auto-included.`;
+    }
+    if (dom.selectionPickerCooldownBanner) {
+      if (!access.canModifySelection) {
+        dom.selectionPickerCooldownBanner.style.display = 'block';
+        dom.selectionPickerCooldownBanner.textContent = draftIds.length < limit
+          ? `Monthly swap used (next swap on ${formatShortCooldownDate(access.nextSelectionChangeAt)}). You can still fill your ${limit - draftIds.length} empty slot(s), or upgrade to PRO ELITE PLAN.`
+          : `All ${limit} slots are locked until ${formatShortCooldownDate(access.nextSelectionChangeAt)} (1 change/month). Upgrade to PRO ELITE PLAN for unlimited all-access.`;
+      } else if (hasSwapOrRemoval) {
+        dom.selectionPickerCooldownBanner.style.display = 'block';
+        dom.selectionPickerCooldownBanner.textContent = 'You are replacing or removing saved prompt(s). Saving this change will lock prompt swaps for 30 days (1 change per month).';
+      } else {
+        dom.selectionPickerCooldownBanner.style.display = 'none';
+      }
+    }
+
+    const q = (state.selectionPicker.searchQuery || '').trim().toLowerCase();
+    const mode = state.selectionPicker.filterMode || 'all';
+    const allPins = getAllPrompts();
+    const filtered = allPins.filter(pin => {
+      const idStr = String(pin.id);
+      if (mode === 'selected' && !draftSet.has(idStr)) return false;
+      if (q) {
+        const hay = `${pin.title || ''} ${pin.category || ''} ${(pin.tags || []).join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      dom.selectionPickerGrid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 32px; color: var(--text-muted);">No prompts match your search.</div>';
+    } else {
+      dom.selectionPickerGrid.innerHTML = filtered.slice(0, 120).map(pin => {
+        const idStr = String(pin.id);
+        const isSel = draftSet.has(idStr);
+        const isLockedExisting = !access.canModifySelection && savedSet.has(idStr);
+        const imgSrc = pin.thumbnail || pin.referenceImage || pin.image || 'assets/prompts/01.jpeg';
+        return `
+          <button
+            type="button"
+            class="sel-prompt-item ${isSel ? 'is-selected' : ''} ${isLockedExisting ? 'is-locked-existing' : ''}"
+            data-sel-pin-id="${escapeHtml(idStr)}"
+          >
+            <img class="sel-prompt-thumb" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(pin.title)}" loading="lazy" />
+            <span class="sel-prompt-check" aria-hidden="true">${isSel ? '✓' : '+'}</span>
+            <span class="sel-prompt-title">${escapeHtml(pin.title)}</span>
+            <span class="sel-prompt-cat">${escapeHtml(pin.category || 'Studio')}${isLockedExisting ? ' · Locked' : ''}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    if (dom.btnSaveSelectionPicker) {
+      dom.btnSaveSelectionPicker.disabled = state.selectionPicker.saving;
+      dom.btnSaveSelectionPicker.textContent = state.selectionPicker.saving
+        ? 'Saving Selection...'
+        : `Save Selected (${draftIds.length}/${limit})`;
+    }
+  }
+
+  async function saveSelectedPromptsPicker() {
+    if (state.selectionPicker.saving) return;
+    const access = getPromptAccessState();
+    const limit = access.promptLimit || 10;
+    const draftIds = state.selectionPicker.draftIds.slice(0, limit);
+
+    state.selectionPicker.saving = true;
+    renderSelectedPromptsPicker();
+
+    const res = await cloudSync.saveSelectedPrompts({ selectedPromptIds: draftIds });
+
+    state.selectionPicker.saving = false;
+    if (!res.ok) {
+      renderSelectedPromptsPicker();
+      showToast(res.error || 'Could not update selected prompts');
+      return;
+    }
+
+    state.cloudStyles.page0Cache.clear();
+    updateAccountAndSubscriptionUI();
+    closeSelectedPromptsPicker();
+    await loadSharedStudioStyles({ reset: true });
+    if (state.activeModalPin && !state.activeModalPin.prompt && typeof cloudSync.fetchSharedStyleById === 'function') {
+      const fetched = await cloudSync.fetchSharedStyleById(state.activeModalPin.id);
+      if (fetched) {
+        state.customStyles = mergeStylesById(state.customStyles, [fetched], { replaceRemote: false });
+        state.activeModalPin = fetched;
+        applyModalPromptAccessUI(fetched);
+      }
+    }
+    showToast(res.cooldownTriggered
+      ? `Saved ${draftIds.length}/${limit} prompts! Monthly swap lock is now active for 30 days.`
+      : `Saved ${draftIds.length}/${limit} selected prompts!`);
+  }
+
+  async function quickSelectPinInPlan(pinId) {
+    if (pinId === null || pinId === undefined) return;
+    const access = getPromptAccessState();
+    if (!isSelectedPromptsPlan(access)) return;
+    const limit = access.promptLimit || 10;
+    if (access.selectedPromptIds.length >= limit) {
+      openSelectedPromptsPicker(pinId);
+      return;
+    }
+
+    if (dom.btnModalSelectPrompt) dom.btnModalSelectPrompt.disabled = true;
+    const res = await cloudSync.saveSelectedPrompts({ addPromptId: pinId });
+    if (dom.btnModalSelectPrompt) dom.btnModalSelectPrompt.disabled = false;
+
+    if (!res.ok) {
+      showToast(res.error || 'Unable to add prompt to your plan');
+      return;
+    }
+
+    state.cloudStyles.page0Cache.clear();
+    updateAccountAndSubscriptionUI();
+    await loadSharedStudioStyles({ reset: true });
+    if (state.activeModalPin && !state.activeModalPin.prompt && typeof cloudSync.fetchSharedStyleById === 'function') {
+      const fetched = await cloudSync.fetchSharedStyleById(state.activeModalPin.id);
+      if (fetched) {
+        state.customStyles = mergeStylesById(state.customStyles, [fetched], { replaceRemote: false });
+        state.activeModalPin = fetched;
+        applyModalPromptAccessUI(fetched);
+      }
+    }
+    showToast(`Prompt added to your ${access.planName} (${getPromptAccessState().selectedPromptIds.length}/${limit})`);
   }
 
   // ==========================================================================
@@ -5151,8 +5588,11 @@ Looking forward to welcoming you! Thank you.`);
 
   function createPinCard(pin, cardIndex = 0) {
     const isFav = state.favorites.has(pin.id);
+    const access = getPromptAccessState();
+    const isSelectedMode = isSelectedPromptsPlan(access);
+    const isPinSelected = isSelectedMode && hasPromptAccessForPin(pin);
     const card = document.createElement('article');
-    card.className = 'pin-card';
+    card.className = 'pin-card' + (isSelectedMode ? (isPinSelected ? ' is-prompt-selected' : ' is-prompt-unselected') : '');
     card.setAttribute('data-pin-id', pin.id);
 
     const imgSrc = pin.thumbnail || pin.referenceImage || pin.image || 'assets/prompts/01.jpeg';
@@ -5163,6 +5603,9 @@ Looking forward to welcoming you! Thank you.`);
     const spotlightBadgeHtml = spotlightBadge
       ? `<span class="pin-spotlight-badge tone-${escapeHtml(spotlightBadge.tone)}">${escapeHtml(spotlightBadge.label)}</span>`
       : '';
+    const selectionChipHtml = isSelectedMode
+      ? `<span class="pin-unselected-chip">${isPinSelected ? 'Selected ✓' : 'Locked · Not Selected'}</span>`
+      : '';
 
     card.innerHTML = `
       <div class="pin-media-container is-media-loading" data-action="view-pin" data-id="${pin.id}" style="--pin-skeleton-ratio: ${skeletonRatio};">
@@ -5170,6 +5613,7 @@ Looking forward to welcoming you! Thank you.`);
           <svg class="pin-skeleton-emblem"><use href="#icon-frame"></use></svg>
         </div>
         ${spotlightBadgeHtml}
+        ${selectionChipHtml}
         <img 
           class="pin-image" 
           src="${escapeHtml(imgSrc)}" 
@@ -5653,9 +6097,8 @@ Looking forward to welcoming you! Thank you.`);
   }
 
   function getPlanDisplayName(tier) {
-    if (tier === 'studio_pro') return 'Yashraj Pro';
-    if (tier === 'enterprise') return 'Enterprise';
-    return 'Studio Free';
+    const norm = normalizePlanTier(tier);
+    return PLAN_CATALOG[norm]?.name || 'Free Trial';
   }
 
   function getFilteredAdminUsers() {
@@ -5665,7 +6108,8 @@ Looking forward to welcoming you! Thank you.`);
       list = list.filter(u => (u.plan_status || 'active') === state.admin.statusFilter);
     }
     if (state.admin.tierFilter && state.admin.tierFilter !== 'all') {
-      list = list.filter(u => (u.plan_tier || 'free') === state.admin.tierFilter);
+      const targetTier = normalizePlanTier(state.admin.tierFilter);
+      list = list.filter(u => normalizePlanTier(u.plan_tier) === targetTier);
     }
     if (state.admin.searchQuery && state.admin.searchQuery.trim()) {
       const q = state.admin.searchQuery.trim().toLowerCase();
@@ -5755,7 +6199,7 @@ Looking forward to welcoming you! Thank you.`);
       } else {
         dom.adminUsersTableBody.innerHTML = filteredUsers.map(u => {
           const status = u.plan_status || 'active';
-          const tier = u.plan_tier || 'free';
+          const tier = normalizePlanTier(u.plan_tier);
           const isSelfAdmin = String(u.email || '').trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
           const isSelected = state.admin.selectedUserId === u.user_id;
           const displayName = u.full_name || (u.email ? u.email.split('@')[0] : 'Studio Member');
@@ -5767,9 +6211,15 @@ Looking forward to welcoming you! Thank you.`);
             isExpired: Boolean(u.is_expired),
             expiresAt: u.access_expires_at || u.current_period_end || null
           });
-          const rowPreset = ['7d', '30d', '90d', '365d', 'lifetime'].includes(u.validity_preset)
+          const proofDurationKey = u.payment_proof?.billingDuration
+            ? normalizeBillingDuration(u.payment_proof.billingDuration)
+            : '';
+          const proofPreset = proofDurationKey ? PLAN_DURATION_OPTIONS[proofDurationKey]?.validityPreset : '';
+          const rowPreset = ['7d', '30d', '90d', '270d', '365d', 'lifetime'].includes(u.validity_preset)
             ? u.validity_preset
-            : (status === 'active' && !u.access_expires_at ? 'lifetime' : '30d');
+            : (status === 'pending' && proofPreset
+              ? proofPreset
+              : (status === 'active' && !u.access_expires_at ? 'lifetime' : '30d'));
 
           return `
             <tr class="${isSelected ? 'is-selected' : ''}" data-admin-row="${escapeHtml(u.user_id)}">
@@ -5787,9 +6237,11 @@ Looking forward to welcoming you! Thank you.`);
               </td>
               <td>
                 <select class="admin-tier-select" data-admin-tier-user="${escapeHtml(u.user_id)}" aria-label="Change plan tier for ${escapeHtml(u.email || u.user_id)}">
-                  <option value="free" ${tier === 'free' ? 'selected' : ''}>Studio Free</option>
-                  <option value="studio_pro" ${tier === 'studio_pro' ? 'selected' : ''}>Yashraj Pro</option>
-                  <option value="enterprise" ${tier === 'enterprise' ? 'selected' : ''}>Enterprise</option>
+                  <option value="free" ${tier === 'free' ? 'selected' : ''}>Free Trial</option>
+                  <option value="starter" ${tier === 'starter' ? 'selected' : ''}>STARTER PLAN (10)</option>
+                  <option value="creator" ${tier === 'creator' ? 'selected' : ''}>CREATOR PLAN (30)</option>
+                  <option value="artist" ${tier === 'artist' ? 'selected' : ''}>ARTIST PLAN (50)</option>
+                  <option value="pro_elite" ${tier === 'pro_elite' ? 'selected' : ''}>PRO ELITE PLAN (All)</option>
                 </select>
               </td>
               <td>
@@ -5806,8 +6258,9 @@ Looking forward to welcoming you! Thank you.`);
                   ${isSelfAdmin ? '' : `
                     <select class="admin-validity-select" data-admin-validity-user="${escapeHtml(u.user_id)}" aria-label="Select access validity for ${escapeHtml(u.email || u.user_id)}">
                       <option value="7d" ${rowPreset === '7d' ? 'selected' : ''}>7 Days</option>
-                      <option value="30d" ${rowPreset === '30d' ? 'selected' : ''}>30 Days</option>
-                      <option value="90d" ${rowPreset === '90d' ? 'selected' : ''}>90 Days</option>
+                      <option value="30d" ${rowPreset === '30d' ? 'selected' : ''}>1 Month</option>
+                      <option value="90d" ${rowPreset === '90d' ? 'selected' : ''}>3 Months</option>
+                      <option value="270d" ${rowPreset === '270d' ? 'selected' : ''}>9 Months</option>
                       <option value="365d" ${rowPreset === '365d' ? 'selected' : ''}>1 Year</option>
                       <option value="lifetime" ${rowPreset === 'lifetime' ? 'selected' : ''}>Lifetime</option>
                     </select>
@@ -5852,7 +6305,8 @@ Looking forward to welcoming you! Thank you.`);
         dom.adminInspectorBody.style.display = 'flex';
         const st = selectedUser.plan_status || 'active';
         const isSelf = String(selectedUser.email || '').trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
-        if (dom.adminInspectorSub) dom.adminInspectorSub.textContent = getPlanDisplayName(selectedUser.plan_tier);
+        const inspTier = normalizePlanTier(selectedUser.plan_tier);
+        if (dom.adminInspectorSub) dom.adminInspectorSub.textContent = getPlanDisplayName(inspTier);
         if (dom.adminInspName) dom.adminInspName.textContent = selectedUser.full_name || 'Studio Subscriber';
         if (dom.adminInspEmail) dom.adminInspEmail.textContent = selectedUser.email || selectedUser.user_id;
         if (dom.adminInspStatusTag) {
@@ -5874,11 +6328,16 @@ Looking forward to welcoming you! Thank you.`);
           dom.adminInspExpiryReadout.className = `admin-validity-readout validity-${inspValidity.tone}`;
         }
         if (dom.adminInspValiditySelect) {
+          const proofDur = selectedUser.payment_proof?.billingDuration
+            ? PLAN_DURATION_OPTIONS[normalizeBillingDuration(selectedUser.payment_proof.billingDuration)]?.validityPreset
+            : '';
           const inspPreset = isSelf
             ? 'lifetime'
-            : (['7d', '30d', '90d', '365d', 'lifetime', 'custom'].includes(selectedUser.validity_preset)
+            : (['7d', '30d', '90d', '270d', '365d', 'lifetime', 'custom'].includes(selectedUser.validity_preset)
               ? selectedUser.validity_preset
-              : (selectedUser.access_expires_at ? 'custom' : (st === 'active' ? 'lifetime' : '30d')));
+              : (st === 'pending' && proofDur
+                ? proofDur
+                : (selectedUser.access_expires_at ? 'custom' : (st === 'active' ? 'lifetime' : '30d'))));
           dom.adminInspValiditySelect.value = inspPreset;
           dom.adminInspValiditySelect.disabled = isSelf;
           if (dom.adminInspCustomDate) {
@@ -5890,6 +6349,26 @@ Looking forward to welcoming you! Thank you.`);
           }
         }
         if (dom.btnAdminApplyValidity) dom.btnAdminApplyValidity.disabled = isSelf;
+        if (dom.adminInspSelectionBox) {
+          const isAllAccessUser = Boolean(selectedUser.is_all_access || isSelf || inspTier === 'pro_elite');
+          const showSelectionBox = !isSelf && inspTier !== 'free' && !isAllAccessUser;
+          dom.adminInspSelectionBox.style.display = showSelectionBox ? 'flex' : 'none';
+          if (showSelectionBox) {
+            const selIds = Array.isArray(selectedUser.selected_prompt_ids) ? selectedUser.selected_prompt_ids : [];
+            const selLimit = Number(selectedUser.prompt_limit) || (PLAN_CATALOG[inspTier]?.promptLimit || 10);
+            if (dom.adminInspSelectionReadout) {
+              dom.adminInspSelectionReadout.textContent = `${selIds.length} / ${selLimit} Selected`;
+            }
+            if (dom.lblAdminInspSelectionCooldown) {
+              dom.lblAdminInspSelectionCooldown.textContent = selectedUser.can_modify_selection !== false
+                ? 'Monthly change available now'
+                : `Locked until ${formatShortCooldownDate(selectedUser.next_selection_change_at)}`;
+            }
+            if (dom.btnAdminResetSelectionLock) {
+              dom.btnAdminResetSelectionLock.disabled = selectedUser.can_modify_selection !== false;
+            }
+          }
+        }
         if (dom.adminInspPaymentProofBox) {
           const proof = selectedUser.payment_proof && typeof selectedUser.payment_proof === 'object'
             ? selectedUser.payment_proof
@@ -6265,7 +6744,7 @@ Looking forward to welcoming you! Thank you.`);
       ...rows.map(u => [
         u.email || u.user_id,
         u.full_name || '',
-        u.plan_tier || 'free',
+        getPlanDisplayName(u.plan_tier || 'free'),
         u.is_expired ? 'expired' : (u.plan_status || 'active'),
         u.validity_label || 'Lifetime',
         u.access_expires_at || 'Lifetime',
@@ -6610,7 +7089,9 @@ Looking forward to welcoming you! Thank you.`);
     if (!pin) return;
     const trial = getFreeTrialState();
     const access = trial.access;
-    const canInteract = trial.isPaid || trial.canUseTrial;
+    const isRestrictedSelectedPlan = trial.isPaid && isSelectedPromptsPlan(access);
+    const isPinSelectedInPlan = !isRestrictedSelectedPlan || hasPromptAccessForPin(pin);
+    const canInteract = (trial.isPaid && isPinSelectedInPlan) || (!trial.isPaid && trial.canUseTrial);
 
     if (!canInteract) {
       if (dom.modalPromptText) dom.modalPromptText.textContent = '';
@@ -6630,55 +7111,91 @@ Looking forward to welcoming you! Thank you.`);
       if (dom.btnMobModalCopyPrompt) dom.btnMobModalCopyPrompt.style.display = 'none';
       if (dom.modalSubscriptionLockedCard) {
         dom.modalSubscriptionLockedCard.style.display = 'flex';
-        if (dom.lblModalLockTitle) {
-          if (trial.requiresSignIn || access.status === 'signed_out') {
-            dom.lblModalLockTitle.textContent = `Sign In for ${trial.limit} Free Trial Prompts`;
-          } else if (trial.exhausted) {
-            dom.lblModalLockTitle.textContent = `Free Trial Complete (${trial.limit}/${trial.limit} Prompts Used)`;
-          } else if (access.isExpired) {
-            dom.lblModalLockTitle.textContent = 'Access Validity Expired';
-          } else if (access.status === 'pending') {
-            dom.lblModalLockTitle.textContent = 'Awaiting Manual Admin Approval';
-          } else {
-            dom.lblModalLockTitle.textContent = 'Subscription Paused — Prompt Access Locked';
+        if (isRestrictedSelectedPlan && !isPinSelectedInPlan) {
+          const selCount = access.selectedPromptIds.length;
+          const limit = access.promptLimit || 10;
+          if (dom.lblModalLockTitle) {
+            dom.lblModalLockTitle.textContent = `Not in Your ${limit} Selected Prompts`;
           }
-        }
-        if (dom.lblModalLockDesc) {
-          if (trial.requiresSignIn || access.status === 'signed_out') {
-            dom.lblModalLockDesc.textContent = `Sign in to unlock ${trial.limit} free trial prompts (with a short 21s Yashraj Frames preview ad), or request Yashraj Pro approval from Studio Admin (${PUBLIC_CONTACT_EMAIL}) for unlimited ad-free access.`;
-          } else if (trial.exhausted) {
-            dom.lblModalLockDesc.textContent = `You have used all ${trial.limit} free trial prompts. Request Yashraj Pro approval from Studio Admin (${PUBLIC_CONTACT_EMAIL}) for unlimited ad-free prompt copying and instant AI Auto Take.`;
-          } else if (access.isExpired) {
-            const valSummary = formatValiditySummary({
-              isAdmin: false,
-              status: access.status,
-              isExpired: true,
-              expiresAt: access.accessExpiresAt
-            });
-            dom.lblModalLockDesc.textContent = `${valSummary.text}. Please contact Studio Admin (${PUBLIC_CONTACT_EMAIL}) to renew your studio prompt access.`;
-          } else if (access.status === 'pending') {
-            dom.lblModalLockDesc.textContent = `You are signed in and queued for manual verification by Studio Admin (${PUBLIC_CONTACT_EMAIL}). Prompt viewing, copying, and AI Auto Take unlock immediately once approved.`;
-          } else {
-            dom.lblModalLockDesc.textContent = `Viewing, copying AI prompts, and AI Auto Take redirects are disabled while your access is paused. Please contact Studio Admin (${PUBLIC_CONTACT_EMAIL}) to reactivate.`;
+          if (dom.lblModalLockDesc) {
+            if (selCount < limit) {
+              dom.lblModalLockDesc.textContent = `You have selected ${selCount} of ${limit} favourite prompts in ${access.planName}. Add this prompt to an open slot to view, copy, and launch AI Auto Take.`;
+            } else if (access.canModifySelection) {
+              dom.lblModalLockDesc.textContent = `All ${limit} prompt slots in ${access.planName} are used (${selCount}/${limit}). Swap one saved prompt (allowed once per month) or upgrade to PRO ELITE PLAN for unlimited all-access.`;
+            } else {
+              dom.lblModalLockDesc.textContent = `All ${limit} prompt slots are locked until ${formatShortCooldownDate(access.nextSelectionChangeAt)} (1 change/month rule). Upgrade to PRO ELITE PLAN for unlimited all-access.`;
+            }
           }
-        }
-        if (dom.lblModalLockAccountBtn) {
-          if (trial.requiresSignIn || access.status === 'signed_out') {
-            dom.lblModalLockAccountBtn.textContent = 'Sign In to Start Free Trial';
-          } else if (trial.exhausted) {
-            dom.lblModalLockAccountBtn.textContent = 'Request Unlimited Ad-Free Pro';
-          } else if (access.isExpired) {
-            dom.lblModalLockAccountBtn.textContent = 'View Renewal Details';
-          } else if (access.status === 'pending') {
-            dom.lblModalLockAccountBtn.textContent = 'View Approval Status';
-          } else {
-            dom.lblModalLockAccountBtn.textContent = 'Open Account & Status';
+          if (dom.btnModalSelectPrompt && dom.lblModalSelectPromptBtn) {
+            dom.btnModalSelectPrompt.style.display = 'inline-flex';
+            dom.btnModalSelectPrompt.disabled = false;
+            if (selCount < limit) {
+              dom.btnModalSelectPrompt.setAttribute('data-picker-mode', 'add');
+              dom.lblModalSelectPromptBtn.textContent = `Select This Prompt (${selCount}/${limit})`;
+            } else if (access.canModifySelection) {
+              dom.btnModalSelectPrompt.setAttribute('data-picker-mode', 'manage');
+              dom.lblModalSelectPromptBtn.textContent = 'Swap Prompt (1x / Month)';
+            } else {
+              dom.btnModalSelectPrompt.setAttribute('data-picker-mode', 'manage');
+              dom.lblModalSelectPromptBtn.textContent = 'View My Selected Prompts';
+            }
+          }
+          if (dom.lblModalLockAccountBtn) {
+            dom.lblModalLockAccountBtn.textContent = 'Upgrade to PRO ELITE (All Access)';
+          }
+        } else {
+          if (dom.btnModalSelectPrompt) dom.btnModalSelectPrompt.style.display = 'none';
+          if (dom.lblModalLockTitle) {
+            if (trial.requiresSignIn || access.status === 'signed_out') {
+              dom.lblModalLockTitle.textContent = `Sign In for ${trial.limit} Free Trial Prompts`;
+            } else if (trial.exhausted) {
+              dom.lblModalLockTitle.textContent = `Free Trial Complete (${trial.limit}/${trial.limit} Prompts Used)`;
+            } else if (access.isExpired) {
+              dom.lblModalLockTitle.textContent = 'Access Validity Expired';
+            } else if (access.status === 'pending') {
+              dom.lblModalLockTitle.textContent = 'Awaiting Manual Admin Approval';
+            } else {
+              dom.lblModalLockTitle.textContent = 'Subscription Paused — Prompt Access Locked';
+            }
+          }
+          if (dom.lblModalLockDesc) {
+            if (trial.requiresSignIn || access.status === 'signed_out') {
+              dom.lblModalLockDesc.textContent = `Sign in to unlock ${trial.limit} free trial prompts (with a short 21s Yashraj Frames preview ad), or choose Starter / Creator / Artist / Pro Elite plans for ad-free access.`;
+            } else if (trial.exhausted) {
+              dom.lblModalLockDesc.textContent = `You have used all ${trial.limit} free trial prompts. Choose a plan starting at ₹29/month (or PRO ELITE for Unlimited All Access).`;
+            } else if (access.isExpired) {
+              const valSummary = formatValiditySummary({
+                isAdmin: false,
+                status: access.status,
+                isExpired: true,
+                expiresAt: access.accessExpiresAt
+              });
+              dom.lblModalLockDesc.textContent = `${valSummary.text}. Please contact Studio Admin (${PUBLIC_CONTACT_EMAIL}) or renew your plan.`;
+            } else if (access.status === 'pending') {
+              dom.lblModalLockDesc.textContent = `You are signed in and queued for manual verification by Studio Admin (${PUBLIC_CONTACT_EMAIL}). Your selected plan unlocks immediately once approved.`;
+            } else {
+              dom.lblModalLockDesc.textContent = `Viewing, copying AI prompts, and AI Auto Take redirects are disabled while your access is paused. Please contact Studio Admin (${PUBLIC_CONTACT_EMAIL}) to reactivate.`;
+            }
+          }
+          if (dom.lblModalLockAccountBtn) {
+            if (trial.requiresSignIn || access.status === 'signed_out') {
+              dom.lblModalLockAccountBtn.textContent = 'Sign In to Start Free Trial';
+            } else if (trial.exhausted) {
+              dom.lblModalLockAccountBtn.textContent = 'Choose a Subscription Plan';
+            } else if (access.isExpired) {
+              dom.lblModalLockAccountBtn.textContent = 'View Renewal Details';
+            } else if (access.status === 'pending') {
+              dom.lblModalLockAccountBtn.textContent = 'View Approval Status';
+            } else {
+              dom.lblModalLockAccountBtn.textContent = 'Open Account & Status';
+            }
           }
         }
       }
       return;
     }
 
+    if (dom.btnModalSelectPrompt) dom.btnModalSelectPrompt.style.display = 'none';
     if (dom.modalSubscriptionLockedCard) dom.modalSubscriptionLockedCard.style.display = 'none';
     if (dom.btnModalAutoTake) dom.btnModalAutoTake.style.display = '';
     if (dom.btnModalCopyPrompt) dom.btnModalCopyPrompt.style.display = '';
@@ -7424,18 +7941,106 @@ Looking forward to welcoming you! Thank you.`);
       });
     }
 
+    // Billing Duration Tabs (1m / 3m / 9m / 1y)
+    if (dom.planDurationTabs) {
+      dom.planDurationTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-billing-duration]');
+        if (!btn) return;
+        state.selectedBillingDuration = normalizeBillingDuration(btn.getAttribute('data-billing-duration'));
+        updateAccountAndSubscriptionUI();
+      });
+    }
+
+    // Selected Prompts Manager & Picker Listeners
+    if (dom.btnOpenSelectedPicker) {
+      dom.btnOpenSelectedPicker.addEventListener('click', () => {
+        openSelectedPromptsPicker();
+      });
+    }
+    if (dom.btnModalSelectPrompt) {
+      dom.btnModalSelectPrompt.addEventListener('click', () => {
+        if (!state.activeModalPin) return;
+        const mode = dom.btnModalSelectPrompt.getAttribute('data-picker-mode') || 'add';
+        if (mode === 'add') {
+          void quickSelectPinInPlan(state.activeModalPin.id);
+        } else {
+          openSelectedPromptsPicker(state.activeModalPin.id);
+        }
+      });
+    }
+    if (dom.selectionPickerCloseBtn) {
+      dom.selectionPickerCloseBtn.addEventListener('click', closeSelectedPromptsPicker);
+    }
+    if (dom.btnCancelSelectionPicker) {
+      dom.btnCancelSelectionPicker.addEventListener('click', closeSelectedPromptsPicker);
+    }
+    if (dom.selectedPromptsModal) {
+      dom.selectedPromptsModal.addEventListener('click', (e) => {
+        if (e.target === dom.selectedPromptsModal) closeSelectedPromptsPicker();
+      });
+    }
+    if (dom.txtSelectionPickerSearch) {
+      dom.txtSelectionPickerSearch.addEventListener('input', (e) => {
+        state.selectionPicker.searchQuery = e.target.value || '';
+        renderSelectedPromptsPicker();
+      });
+    }
+    if (dom.selectionPickerFilterTabs) {
+      dom.selectionPickerFilterTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-sel-filter]');
+        if (!btn) return;
+        state.selectionPicker.filterMode = btn.getAttribute('data-sel-filter') || 'all';
+        dom.selectionPickerFilterTabs.querySelectorAll('.sel-filter-tab').forEach(tab => {
+          tab.classList.toggle('active', tab === btn);
+        });
+        renderSelectedPromptsPicker();
+      });
+    }
+    if (dom.selectionPickerGrid) {
+      dom.selectionPickerGrid.addEventListener('click', (e) => {
+        const item = e.target.closest('[data-sel-pin-id]');
+        if (!item) return;
+        const pinIdStr = String(item.getAttribute('data-sel-pin-id') || '');
+        if (!pinIdStr) return;
+        const access = getPromptAccessState();
+        const limit = access.promptLimit || 10;
+        const savedSet = new Set((access.selectedPromptIds || []).map(String));
+        const idx = state.selectionPicker.draftIds.findIndex(id => String(id) === pinIdStr);
+
+        if (idx >= 0) {
+          if (savedSet.has(pinIdStr) && !access.canModifySelection) {
+            showToast(`Monthly swap locked until ${formatShortCooldownDate(access.nextSelectionChangeAt)} (1 change/month rule).`);
+            return;
+          }
+          state.selectionPicker.draftIds.splice(idx, 1);
+        } else {
+          if (state.selectionPicker.draftIds.length >= limit) {
+            showToast(`Max ${limit} prompts allowed in ${access.planName}. Deselect a prompt first or upgrade to PRO ELITE.`);
+            return;
+          }
+          state.selectionPicker.draftIds.push(pinIdStr);
+        }
+        renderSelectedPromptsPicker();
+      });
+    }
+    if (dom.btnSaveSelectionPicker) {
+      dom.btnSaveSelectionPicker.addEventListener('click', () => {
+        void saveSelectedPromptsPicker();
+      });
+    }
+
     // Account Subscription Tier Request Buttons -> Open Mandatory Payment Receipt & WhatsApp Modal
     if (dom.subscriptionTiersGrid) {
       dom.subscriptionTiersGrid.addEventListener('click', async (e) => {
         const reqBtn = e.target.closest('[data-request-tier]');
         if (!reqBtn || reqBtn.disabled) return;
-        const tier = reqBtn.getAttribute('data-request-tier');
+        const tier = normalizePlanTier(reqBtn.getAttribute('data-request-tier'));
         if (!cloudSync.user) {
           closeAccountPlanModal();
           await openClerkAuthModal('signIn');
           return;
         }
-        openProPaymentProofModal(tier);
+        openProPaymentProofModal(tier, state.selectedBillingDuration);
       });
     }
 
@@ -7664,6 +8269,22 @@ Looking forward to welcoming you! Thank you.`);
     }
     if (dom.btnAdminSaveNote) {
       dom.btnAdminSaveNote.addEventListener('click', handleAdminSaveNote);
+    }
+    if (dom.btnAdminResetSelectionLock) {
+      dom.btnAdminResetSelectionLock.addEventListener('click', async () => {
+        if (!isAdminUser() || !state.admin.selectedUserId) return;
+        const res = await cloudSync.adminUpdateSubscription(state.admin.selectedUserId, { reset_selection_lock: true });
+        if (!res.ok) {
+          showToast(res.error || 'Unable to reset monthly selection lock');
+          return;
+        }
+        const idx = state.admin.users.findIndex(u => u.user_id === state.admin.selectedUserId);
+        if (idx >= 0 && res.row) {
+          state.admin.users[idx] = { ...state.admin.users[idx], ...res.row };
+        }
+        renderAdminDashboard();
+        showToast('Monthly prompt selection lock reset for subscriber');
+      });
     }
     if (dom.btnAdminInspApprove) {
       dom.btnAdminInspApprove.addEventListener('click', () => {
@@ -7954,7 +8575,7 @@ Looking forward to welcoming you! Thank you.`);
       dom.pinPromptCustomizer.addEventListener('click', (e) => {
         const chip = e.target.closest('.cust-chip');
         if (!chip) return;
-        if (!enforceLockedPromptAction('Prompt customizer')) return;
+        if (!enforceLockedPromptAction('Prompt customizer', state.activeModalPin)) return;
         const row = chip.closest('.customizer-row');
         if (!row) return;
         row.querySelectorAll('.cust-chip').forEach(c => c.classList.remove('active'));
@@ -8045,7 +8666,8 @@ Looking forward to welcoming you! Thank you.`);
 
     if (dom.btnHeaderAiTarget) {
       dom.btnHeaderAiTarget.addEventListener('click', () => {
-        openAiLauncherModal(state.activeModalPin || getAllPrompts()[0]);
+        const fallbackPin = getAllPrompts().find(p => hasPromptAccessForPin(p)) || getAllPrompts()[0];
+        openAiLauncherModal(state.activeModalPin || fallbackPin);
       });
     }
 
@@ -8089,11 +8711,26 @@ Looking forward to welcoming you! Thank you.`);
       }
     });
 
-    // Free Trial Pill & Upgrade CTA Handlers
+    // Free Trial Pill, Selected Prompts Pill & Upgrade CTA Handlers
     if (dom.feedFreeTrialPill) {
       dom.feedFreeTrialPill.addEventListener('click', () => {
         if (typeof cloudSync !== 'undefined' && cloudSync.user) openAccountPlanModal();
         else openClerkAuthModal('signIn');
+      });
+    }
+    if (dom.feedSelectedPlanPill) {
+      dom.feedSelectedPlanPill.addEventListener('click', () => {
+        const access = getPromptAccessState();
+        if (!isSelectedPromptsPlan(access)) {
+          openAccountPlanModal();
+          return;
+        }
+        const limit = access.promptLimit || 10;
+        if (access.selectedPromptIds.length < limit || access.canModifySelection) {
+          openSelectedPromptsPicker();
+        } else {
+          openAccountPlanModal();
+        }
       });
     }
     if (dom.btnModalTrialUpgrade) {
@@ -8358,7 +8995,8 @@ Looking forward to welcoming you! Thank you.`);
     if (dom.mobSheetAiTarget) {
       dom.mobSheetAiTarget.addEventListener('click', () => {
         closeMobileToolsSheet();
-        openAiLauncherModal(state.activeModalPin || getAllPrompts()[0]);
+        const fallbackPin = getAllPrompts().find(p => hasPromptAccessForPin(p)) || getAllPrompts()[0];
+        openAiLauncherModal(state.activeModalPin || fallbackPin);
       });
     }
     if (dom.mobSheetShowroomMode) {
@@ -8481,6 +9119,7 @@ Looking forward to welcoming you! Thank you.`);
         else if (dom.iosInstallGuideModal && dom.iosInstallGuideModal.classList.contains('active')) dom.iosInstallGuideModal.classList.remove('active');
         else if (dom.mobileToolsSheet && dom.mobileToolsSheet.classList.contains('active')) closeMobileToolsSheet();
         else if (dom.proPaymentProofModal && dom.proPaymentProofModal.classList.contains('active')) closeProPaymentProofModal();
+        else if (dom.selectedPromptsModal && dom.selectedPromptsModal.classList.contains('active')) closeSelectedPromptsPicker();
         else if (dom.accountPlanModal && dom.accountPlanModal.classList.contains('active')) closeAccountPlanModal();
         else if (dom.aiAutoTakeModal && dom.aiAutoTakeModal.classList.contains('active')) closeAiLauncherModal();
         else if (dom.presetPickerModal && dom.presetPickerModal.classList.contains('active')) closePresetPicker();

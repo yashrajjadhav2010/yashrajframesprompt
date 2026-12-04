@@ -68,7 +68,7 @@ create table if not exists public.user_subscriptions (
   full_name text,
   avatar_url text,
   plan_tier text not null default 'free'
-    check (plan_tier in ('free', 'studio_pro', 'enterprise')),
+    check (plan_tier in ('free', 'starter', 'creator', 'artist', 'pro_elite', 'studio_pro', 'enterprise')),
   plan_status text not null default 'active'
     check (plan_status in ('active', 'paused', 'pending', 'trialing', 'past_due', 'canceled')),
   style_limit integer not null default 25,
@@ -96,6 +96,12 @@ alter table public.user_subscriptions add column if not exists last_active_at ti
 alter table public.user_subscriptions add column if not exists admin_note text;
 alter table public.user_subscriptions add column if not exists approved_at timestamptz;
 alter table public.user_subscriptions add column if not exists paused_at timestamptz;
+
+-- Ensure plan_tier constraint supports starter, creator, artist, pro_elite, and legacy tiers
+alter table public.user_subscriptions drop constraint if exists user_subscriptions_plan_tier_check;
+alter table public.user_subscriptions
+  add constraint user_subscriptions_plan_tier_check
+  check (plan_tier in ('free', 'starter', 'creator', 'artist', 'pro_elite', 'studio_pro', 'enterprise'));
 
 -- Ensure plan_status constraint supports 'paused' and 'pending'
 alter table public.user_subscriptions drop constraint if exists user_subscriptions_plan_status_check;
