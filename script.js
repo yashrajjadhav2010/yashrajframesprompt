@@ -399,6 +399,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
 
     // Pin Detail Modal
     pinDetailModal: document.getElementById('pinDetailModal'),
+    pinterestModalCard: document.querySelector('#pinDetailModal .pinterest-modal-card'),
     modalBackBtn: document.getElementById('modalBackBtn'),
     modalPinImgWrapper: document.getElementById('modalPinImgWrapper'),
     modalPinImage: document.getElementById('modalPinImage'),
@@ -442,6 +443,11 @@ import { initPwaSupport } from './src/lib/pwa.js';
     lblModalFreeTrialCount: document.getElementById('lblModalFreeTrialCount'),
     btnModalTrialUpgrade: document.getElementById('btnModalTrialUpgrade'),
     modalPromptTrialOverlay: document.getElementById('modalPromptTrialOverlay'),
+    modalRelatedSection: document.getElementById('modalRelatedSection'),
+    lblModalRelatedSub: document.getElementById('lblModalRelatedSub'),
+    btnModalExploreCategory: document.getElementById('btnModalExploreCategory'),
+    lblModalExploreCatText: document.getElementById('lblModalExploreCatText'),
+    modalRelatedGrid: document.getElementById('modalRelatedGrid'),
 
     // 21-Second Unskippable Ad Gate Modal Elements
     studioAdGateModal: document.getElementById('studioAdGateModal'),
@@ -941,6 +947,12 @@ import { initPwaSupport } from './src/lib/pwa.js';
     }
     saveFavorites();
     refreshCurrentView();
+    if (dom.modalRelatedGrid) {
+      dom.modalRelatedGrid.querySelectorAll(`[data-action="fav-pin"][data-id="${CSS.escape(String(pinId))}"]`).forEach((btn) => {
+        btn.classList.toggle('is-fav', isFav);
+        btn.setAttribute('aria-label', isFav ? 'Remove from Saved' : 'Save to Favorites');
+      });
+    }
     return isFav;
   }
 
@@ -6384,13 +6396,177 @@ Looking forward to welcoming you! Thank you.`);
     dom.btnModalCopyLabel.textContent = 'Copy Prompt';
     dom.btnModalCopyPrompt.classList.remove('copied');
 
-    // Reset details scroll & share popover, sync ?pin=<id>, and show modal
+    // Reset details scroll & share popover, sync ?pin=<id>, render More Like This suggestions, and show modal
     closePinSharePopover();
+    renderModalRelatedPins(pin);
     const detailsScroll = document.getElementById('modalDetailsScroll');
     if (detailsScroll) detailsScroll.scrollTop = 0;
+    if (dom.pinterestModalCard) dom.pinterestModalCard.scrollTop = 0;
     syncPinQueryInUrl(pin.id);
     dom.pinDetailModal.classList.add('active');
     document.body.style.overflow = 'hidden';
+  }
+
+  const RELATED_CATEGORY_CLUSTERS = {
+    wedding: ['royal', 'traditional', 'couple', 'portrait'],
+    royal: ['wedding', 'traditional', 'cinematic', 'portrait'],
+    traditional: ['wedding', 'royal', 'festival', 'portrait'],
+    couple: ['wedding', 'cinematic', 'portrait'],
+    portrait: ['editorial portrait', 'cinematic', 'royal', 'traditional'],
+    'editorial portrait': ['portrait', 'cinematic', 'birthday'],
+    cinematic: ['portrait', 'editorial portrait', 'royal', 'couple'],
+    birthday: ['baby photography', 'festival', 'portrait', 'cinematic'],
+    'baby photography': ['birthday', 'family', 'traditional', 'portrait'],
+    festival: ['traditional', 'wedding', 'birthday'],
+    restoration: ['portrait', 'traditional', 'royal'],
+    passport: ['portrait', 'restoration']
+  };
+
+  function getRelatedPins(sourcePin, maxCount = 8) {
+    if (!sourcePin) return [];
+    const allPins = getAllPrompts();
+    const sourceId = String(sourcePin.id);
+    const sourceCat = String(sourcePin.category || '').trim().toLowerCase();
+    const adjacentCats = new Set(RELATED_CATEGORY_CLUSTERS[sourceCat] || []);
+    const sourceTags = new Set(
+      (Array.isArray(sourcePin.tags) ? sourcePin.tags : [])
+        .map(t => String(t || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const stopWords = new Set(['portrait', 'style', 'photo', 'studio', 'image', 'with', 'from', 'the', 'and', 'for', 'preset']);
+    const sourceTokens = new Set(
+      `${sourcePin.title || ''} ${sourcePin.description || ''}`
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(w => w.length >= 4 && !stopWords.has(w))
+    );
+
+    const scored = [];
+    for (let i = 0; i < allPins.length; i += 1) {
+      const candidate = allPins[i];
+      if (!candidate || String(candidate.id) === sourceId) continue;
+
+      let score = 0;
+      const candCat = String(candidate.category || '').trim().toLowerCase();
+      if (sourceCat && candCat === sourceCat) {
+        score += 70;
+      } else if (adjacentCats.has(candCat)) {
+        score += 26;
+      }
+
+      const candTags = Array.isArray(candidate.tags) ? candidate.tags : [];
+      for (let t = 0; t < candTags.length; t += 1) {
+        const tag = String(candTags[t] || '').trim().toLowerCase();
+        if (tag && sourceTags.has(tag)) score += 24;
+      }
+
+      if (sourceTokens.size > 0) {
+        const candWords = `${candidate.title || ''} ${candidate.description || ''}`
+          .toLowerCase()
+          .split(/[^a-z0-9]+/);
+        const seenCand = new Set();
+        for (let w = 0; w < candWords.length; w += 1) {
+          const word = candWords[w];
+          if (word.length >= 4 && sourceTokens.has(word) && !seenCand.has(word)) {
+            seenCand.add(word);
+            score += 9;
+          }
+        }
+      }
+
+      if (candidate.featured) score += 4;
+      const badgeBonus = getPinSpotlightBadge(candidate.id) ? 3 : 0;
+      score += badgeBonus;
+
+      scored.push({
+        pin: candidate,
+        score,
+        tie: ((Number(candidate.id) || i) * 2654435761) % 100
+      });
+    }
+
+    scored.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.tie - b.tie;
+    });
+
+    return scored.slice(0, maxCount).map(item => item.pin);
+  }
+
+  function renderModalRelatedPins(pin) {
+    if (!dom.modalRelatedSection || !dom.modalRelatedGrid) return;
+    const related = getRelatedPins(pin, 8);
+    if (related.length === 0) {
+      dom.modalRelatedSection.style.display = 'none';
+      dom.modalRelatedGrid.innerHTML = '';
+      return;
+    }
+
+    dom.modalRelatedSection.style.display = 'flex';
+    const catLabel = pin.category || 'Studio';
+    if (dom.lblModalRelatedSub) {
+      dom.lblModalRelatedSub.textContent = `${catLabel} · ${related.length} matching presets`;
+    }
+    if (dom.lblModalExploreCatText) {
+      dom.lblModalExploreCatText.textContent = `More ${catLabel}`;
+    }
+
+    dom.modalRelatedGrid.innerHTML = '';
+    const ratios = ['3 / 4', '4 / 5', '3 / 4', '2 / 3'];
+
+    related.forEach((relPin, idx) => {
+      const isFav = state.favorites.has(relPin.id);
+      const imgSrc = relPin.thumbnail || relPin.referenceImage || relPin.image || 'assets/prompts/01.jpeg';
+      const spotlightBadge = getPinSpotlightBadge(relPin.id);
+      const badgeHtml = spotlightBadge
+        ? `<span class="pin-spotlight-badge tone-${escapeHtml(spotlightBadge.tone)}">${escapeHtml(spotlightBadge.label)}</span>`
+        : '';
+
+      const card = document.createElement('article');
+      card.className = 'related-pin-card';
+      card.setAttribute('data-action', 'view-pin');
+      card.setAttribute('data-id', String(relPin.id));
+      card.innerHTML = `
+        <div class="related-pin-media is-media-loading" style="--related-ratio: ${ratios[idx % ratios.length]};">
+          <div class="pin-media-skeleton" aria-hidden="true">
+            <svg class="pin-skeleton-emblem"><use href="#icon-frame"></use></svg>
+          </div>
+          ${badgeHtml}
+          <img
+            class="related-pin-img"
+            src="${escapeHtml(imgSrc)}"
+            alt="${escapeHtml(relPin.title)}"
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+          />
+          <button
+            type="button"
+            class="related-pin-fav-btn ${isFav ? 'is-fav' : ''}"
+            data-action="fav-pin"
+            data-id="${escapeHtml(String(relPin.id))}"
+            aria-label="${isFav ? 'Remove from Saved' : 'Save to Favorites'}"
+          >
+            <svg style="width: 15px; height: 15px;"><use href="#icon-heart"></use></svg>
+          </button>
+          <div class="related-pin-scrim">
+            <span class="related-pin-view-label">Open style</span>
+          </div>
+        </div>
+        <div class="related-pin-meta">
+          <div class="related-pin-title">${escapeHtml(relPin.title)}</div>
+          <div class="related-pin-category">${escapeHtml(relPin.category || 'Studio')} · Studio Preset</div>
+        </div>
+      `;
+
+      bindMediaRevealState(
+        card.querySelector('.related-pin-media'),
+        card.querySelector('.related-pin-img'),
+        'assets/prompts/01.jpeg'
+      );
+
+      dom.modalRelatedGrid.appendChild(card);
+    });
   }
 
   function updateModalSpotlightBadgeUI(pin) {
@@ -6976,6 +7152,20 @@ Looking forward to welcoming you! Thank you.`);
 
     // 7. Modal Handlers
     dom.modalBackBtn.addEventListener('click', closePinModal);
+    if (dom.btnModalExploreCategory) {
+      dom.btnModalExploreCategory.addEventListener('click', () => {
+        const targetCategory = state.activeModalPin?.category || 'All';
+        closePinModal();
+        state.selectedCategory = targetCategory;
+        state.searchQuery = '';
+        if (dom.globalSearchInput) dom.globalSearchInput.value = '';
+        if (dom.searchClearBtn) dom.searchClearBtn.style.display = 'none';
+        syncSearchExpandState(false);
+        renderCategoryChips();
+        switchView('home');
+        scheduleCloudFilterSync(0);
+      });
+    }
     dom.pinDetailModal.addEventListener('click', (e) => {
       if (e.target === dom.pinDetailModal) closePinModal();
     });

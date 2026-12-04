@@ -53,6 +53,8 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
 }
 
 html, body {
@@ -65,7 +67,53 @@ html, body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
   overflow-x: hidden;
+}
+
+/* Remove ugly browser blue tap flash, focus box & accidental selection on interactive elements */
+button,
+a,
+[role="button"],
+input,
+select,
+textarea,
+label,
+.pin-card,
+.category-chip,
+.header-pill,
+.mobile-nav-item {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button,
+a,
+[role="button"],
+.pin-card,
+.category-chip,
+.header-pill,
+.mobile-nav-item {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+*:focus:not(:focus-visible) {
+  outline: none;
+}
+
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: rgba(214, 184, 121, 0.28);
+  color: #ffffff;
 }
 
 /* Custom Pinterest Smooth Scrollbars */
@@ -812,7 +860,7 @@ h1, h2, h3, h4, .font-display {
 }
 
 /* ==========================================================================
-   PINTEREST 2-COLUMN DETAIL FLOATING MODAL
+   SHARED MODAL BACKDROP + PINTEREST FULL-SCREEN PIN DETAIL VIEW
    ========================================================================== */
 .pinterest-modal-backdrop {
   display: none;
@@ -831,23 +879,6 @@ h1, h2, h3, h4, .font-display {
   display: flex;
 }
 
-.pinterest-modal-card {
-  background-color: #16171B;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 32px;
-  max-width: 1120px;
-  width: 100%;
-  height: min(88vh, 840px);
-  max-height: min(88vh, 840px);
-  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.04);
-  display: grid;
-  grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  overflow: hidden;
-  animation: modalPop 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  position: relative;
-}
-
 @keyframes modalPop {
   from {
     opacity: 0;
@@ -856,6 +887,55 @@ h1, h2, h3, h4, .font-display {
   to {
     opacity: 1;
     transform: scale(1) translateY(0);
+  }
+}
+
+#pinDetailModal {
+  padding: 0;
+  background-color: #121212;
+  backdrop-filter: none;
+  align-items: stretch;
+  justify-content: stretch;
+  overflow: hidden;
+}
+
+#pinDetailModal .pinterest-modal-card {
+  background-color: #121212;
+  border: none;
+  border-radius: 0;
+  max-width: 100%;
+  width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  box-shadow: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  grid-template-rows: minmax(520px, 84dvh) auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  animation: pinPageFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  position: relative;
+}
+
+#pinDetailModal .pinterest-modal-card::-webkit-scrollbar {
+  width: 6px;
+}
+
+#pinDetailModal .pinterest-modal-card::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+
+@keyframes pinPageFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -884,6 +964,23 @@ h1, h2, h3, h4, .font-display {
   transform: scale(1.06);
 }
 
+#pinDetailModal .modal-floating-close-btn {
+  position: fixed;
+  top: max(18px, env(safe-area-inset-top, 18px));
+  left: 20px;
+  width: 44px;
+  height: 44px;
+  background-color: rgba(16, 17, 21, 0.86);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  z-index: 40;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+#pinDetailModal .modal-floating-close-btn:hover {
+  background-color: rgba(28, 30, 36, 0.98);
+}
+
 /* Modal Left: Pinterest Artwork Stage */
 .modal-pin-visual-col {
   background-color: #0D0E11;
@@ -891,8 +988,8 @@ h1, h2, h3, h4, .font-display {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 18px 18px 14px;
-  gap: 12px;
+  padding: 24px 28px 18px 76px;
+  gap: 14px;
   position: relative;
   overflow: hidden;
 }
@@ -977,6 +1074,7 @@ h1, h2, h3, h4, .font-display {
   display: flex;
   flex-direction: column;
   background-color: #16171B;
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 /* Pin Action Bar (Sticky Pinterest Top Header) */
@@ -986,7 +1084,7 @@ h1, h2, h3, h4, .font-display {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 18px 26px 14px;
+  padding: 20px 32px 14px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   background-color: #16171B;
 }
@@ -1091,7 +1189,7 @@ h1, h2, h3, h4, .font-display {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 20px 26px 24px;
+  padding: 24px 32px 28px;
   display: flex;
   flex-direction: column;
   scrollbar-width: thin;
@@ -1260,6 +1358,200 @@ h1, h2, h3, h4, .font-display {
 .modal-verified-badge {
   color: var(--accent-gold);
   font-weight: 600;
+}
+
+/* ==========================================================================
+   PINTEREST "MORE LIKE THIS" RELATED SUGGESTIONS INSIDE PIN MODAL
+   ========================================================================== */
+.modal-related-section {
+  grid-column: 1 / -1;
+  padding: 28px 36px 48px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, rgba(16, 17, 21, 0.96) 0%, #121212 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.modal-related-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.modal-related-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.modal-related-heading {
+  font-family: var(--font-display);
+  font-size: 1.24rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #FFFFFF;
+  line-height: 1.2;
+}
+
+.modal-related-sub {
+  font-size: 0.82rem;
+  color: #8E96A4;
+}
+
+.modal-related-explore-btn {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #EAECEF;
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.modal-related-explore-btn:hover {
+  background: rgba(214, 184, 121, 0.14);
+  border-color: rgba(214, 184, 121, 0.45);
+  color: var(--accent-gold);
+}
+
+.modal-related-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+
+@media (min-width: 1360px) {
+  .modal-related-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 20px;
+  }
+}
+
+.related-pin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.related-pin-card:active {
+  transform: scale(0.98);
+}
+
+.related-pin-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: var(--related-ratio, 3 / 4);
+  border-radius: 16px;
+  overflow: hidden;
+  background-color: #0D0E11;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.related-pin-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease;
+}
+
+.related-pin-card:hover .related-pin-img {
+  transform: scale(1.04);
+}
+
+.related-pin-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.04) 40%, rgba(0, 0, 0, 0.72) 100%);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: 12px;
+  pointer-events: none;
+}
+
+.related-pin-card:hover .related-pin-scrim {
+  opacity: 1;
+}
+
+.related-pin-view-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #FFFFFF;
+  letter-spacing: 0.01em;
+}
+
+.related-pin-fav-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 15, 18, 0.72);
+  backdrop-filter: blur(8px);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.16s ease, border-color 0.16s ease;
+}
+
+.related-pin-fav-btn:hover {
+  background: rgba(14, 15, 18, 0.92);
+  transform: scale(1.06);
+}
+
+.related-pin-fav-btn.is-fav {
+  background: var(--accent-pinterest-red);
+  border-color: var(--accent-pinterest-red);
+  color: #FFFFFF;
+}
+
+.related-pin-meta {
+  padding: 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.related-pin-title {
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.32;
+  color: #F2F4F8;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.related-pin-category {
+  font-size: 0.74rem;
+  color: #848B98;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ==========================================================================
@@ -1576,22 +1868,37 @@ h1, h2, h3, h4, .font-display {
   .brand-text-lockup {
     display: none;
   }
-  .pinterest-modal-card {
+  #pinDetailModal .pinterest-modal-card {
     grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-    height: min(92vh, 880px);
-    max-height: 92vh;
-    border-radius: 24px;
+    grid-template-rows: auto auto auto;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
   }
   .modal-pin-visual-col {
     height: auto;
-    max-height: 44vh;
+    max-height: 46dvh;
+    padding: 18px 20px 14px;
+  }
+  .modal-pin-details-col {
+    height: auto;
+    overflow: visible;
+    border-left: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
   }
   .modal-top-actions-bar {
-    padding: 14px 18px 12px;
+    padding: 14px 20px 12px;
   }
   .modal-details-scroll {
-    padding: 16px 18px 20px;
+    padding: 16px 20px 22px;
+    overflow: visible;
+  }
+  .modal-related-section {
+    padding: 20px 20px 32px;
+  }
+  .modal-related-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
   }
   .mobile-bottom-nav {
     display: grid;
@@ -4434,6 +4741,38 @@ body.client-mode-active #modalClientShowroomCard {
     display: none !important;
   }
 
+  .modal-related-section {
+    padding: 18px 14px 22px;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+
+  .modal-related-heading {
+    font-size: 1.12rem;
+  }
+
+  .modal-related-explore-btn {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 0.78rem;
+  }
+
+  .modal-related-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 10px;
+  }
+
+  .related-pin-fav-btn {
+    width: 40px;
+    height: 40px;
+    top: 6px;
+    right: 6px;
+  }
+
+  .related-pin-scrim {
+    display: none;
+  }
+
   .mobile-modal-sticky-dock {
     display: flex;
     align-items: center;
@@ -5938,10 +6277,14 @@ body.subscription-locked #btnFramingAiTake {
 
 .modal-subscription-locked-card {
   margin: 14px 0 18px;
-  padding: 18px;
-  border-radius: 14px;
+  padding: 18px 20px;
+  border-radius: 16px;
   background: #1B181A;
   border: 1px solid rgba(248, 113, 113, 0.35);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
 }
 
 .sub-lock-head {
@@ -5950,18 +6293,22 @@ body.subscription-locked #btnFramingAiTake {
   gap: 8px;
   color: #FCA5A5;
   font-family: var(--font-display);
-  font-size: 0.96rem;
+  font-size: 0.98rem;
+  line-height: 1.3;
 }
 
 .sub-lock-desc {
-  margin-top: 8px;
-  font-size: 0.85rem;
+  margin-top: 0;
+  font-size: 0.86rem;
   line-height: 1.55;
   color: #E2E8F0;
 }
 
 .sub-lock-actions {
-  margin-top: 14px;
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .btn-sub-lock-account {

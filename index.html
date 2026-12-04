@@ -1309,6 +1309,23 @@
           </div>
         </div>
 
+        <!-- Pinterest-Style Related Suggestions ("More like this") -->
+        <section class="modal-related-section" id="modalRelatedSection" aria-labelledby="lblModalRelatedHeading">
+          <div class="modal-related-header">
+            <div class="modal-related-title-wrap">
+              <h3 class="modal-related-heading" id="lblModalRelatedHeading">More like this</h3>
+              <span class="modal-related-sub" id="lblModalRelatedSub">Matching studio presets</span>
+            </div>
+            <button type="button" class="modal-related-explore-btn" id="btnModalExploreCategory">
+              <span id="lblModalExploreCatText">Browse Category</span>
+              <svg style="width: 14px; height: 14px; transform: rotate(180deg);"><use href="#icon-arrow-left"></use></svg>
+            </button>
+          </div>
+          <div class="modal-related-grid" id="modalRelatedGrid">
+            <!-- Dynamically populated related style cards -->
+          </div>
+        </section>
+
         <!-- Mobile Sticky Thumb Action Dock inside Pin Modal -->
         <div class="mobile-modal-sticky-dock" id="mobileModalStickyDock">
           <button type="button" class="mob-dock-btn mob-dock-frame" id="btnMobModalFrame">
