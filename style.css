@@ -10289,6 +10289,32 @@ body:not(.is-admin-user) #btnModalDeleteCustom {
   color: rgba(244, 240, 232, 0.86);
 }
 
+.btn-modal-trial-watch-ad {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  margin-top: 4px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid #E8D09E;
+  background: linear-gradient(135deg, #D6B879 0%, #C4A25B 100%);
+  color: #111215;
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 8px 22px rgba(214, 184, 121, 0.28);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.btn-modal-trial-watch-ad:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
 /* ==========================================================================
    21-SECOND FULL-SCREEN GOOGLE-STYLE UNSKIPPABLE VIDEO AD INTERSTITIAL
    ========================================================================== */

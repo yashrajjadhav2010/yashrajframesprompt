@@ -408,6 +408,10 @@ export class StudioCloudSync {
     }
   }
 
+  async getClerkSessionToken() {
+    return this.getSessionJwt();
+  }
+
   async apiFetch(endpoint, options = {}) {
     const token = await this.getSessionJwt();
     if (!token) {
@@ -1475,7 +1479,7 @@ export class StudioCloudSync {
     }
     if (!styleId) return { ok: false, error: 'Missing styleId' };
     try {
-      const token = await this.getClerkSessionToken();
+      const token = await this.getSessionJwt();
       if (!token) {
         return { ok: false, status: 401, requiresSignIn: true, error: 'Sign in required to use Free Trial prompts.' };
       }
@@ -1576,7 +1580,7 @@ export class StudioCloudSync {
   async fetchPaymentReceiptObjectUrl(receiptApiPath) {
     if (!receiptApiPath || !this.user) return '';
     try {
-      const token = await this.getClerkSessionToken();
+      const token = await this.getSessionJwt();
       if (!token) return '';
       const resp = await fetch(receiptApiPath, {
         method: 'GET',

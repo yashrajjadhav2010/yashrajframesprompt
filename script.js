@@ -523,6 +523,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
     lblModalFreeTrialCount: document.getElementById('lblModalFreeTrialCount'),
     btnModalTrialUpgrade: document.getElementById('btnModalTrialUpgrade'),
     modalPromptTrialOverlay: document.getElementById('modalPromptTrialOverlay'),
+    btnModalTrialWatchAd: document.getElementById('btnModalTrialWatchAd'),
     modalRelatedSection: document.getElementById('modalRelatedSection'),
     lblModalRelatedSub: document.getElementById('lblModalRelatedSub'),
     btnModalExploreCategory: document.getElementById('btnModalExploreCategory'),
@@ -1384,6 +1385,16 @@ import { initPwaSupport } from './src/lib/pwa.js';
     }
   }
 
+  function isTrialPinUnlockedInSession(pin) {
+    return Boolean(
+      pin &&
+      pin.id != null &&
+      state.trialUnlockedPinIds.has(Number(pin.id)) &&
+      Boolean(pin.prompt) &&
+      !pin.promptLocked
+    );
+  }
+
   function enforceLockedPromptAction(actionLabel = 'Prompt access', pin = null) {
     const trial = getFreeTrialState();
     const access = trial.access;
@@ -1404,6 +1415,9 @@ import { initPwaSupport } from './src/lib/pwa.js';
       return false;
     }
     if (trial.canUseTrial) return true;
+    if (!trial.requiresSignIn && !trial.blockedByAccountStatus && isTrialPinUnlockedInSession(pin)) {
+      return true;
+    }
     if (trial.requiresSignIn || access.status === 'signed_out') {
       showToast(`Sign in to unlock your ${trial.limit} Free Trial prompts (with 21s preview ad) or choose a Subscription Plan.`);
       openClerkAuthModal('signIn');
@@ -1461,6 +1475,10 @@ import { initPwaSupport } from './src/lib/pwa.js';
 
   function showAdGateFallbackStage(reasonText) {
     state.adGate.fallbackMode = true;
+    state.adGate.elapsedMs = Math.max(
+      state.adGate.elapsedMs || 0,
+      Math.floor((state.adGate.maxWatchedVideoSec || 0) * 1000)
+    );
     state.adGate.lastTickAt = performance.now();
     setAdGateBufferingUI(false);
     if (dom.adGateVideo) {
@@ -1484,14 +1502,17 @@ import { initPwaSupport } from './src/lib/pwa.js';
 
     // Anti-seek guard: block jumping ahead past actually watched playback
     if (cur > state.adGate.maxWatchedVideoSec + 1.15) {
-      video.currentTime = state.adGate.maxWatchedVideoSec;
+      try { video.currentTime = state.adGate.maxWatchedVideoSec; } catch {}
       return;
     }
 
-    const isActivelyPlaying = !video.paused && !video.ended && video.readyState >= 3;
+    const isActivelyPlaying = !video.paused && !video.ended && video.readyState >= 2;
     const progressed = cur > state.adGate.lastVideoTime + 0.01;
 
     if (isActivelyPlaying && cur > state.adGate.maxWatchedVideoSec) {
+      state.adGate.maxWatchedVideoSec = cur;
+      state.adGate.hasStartedVideo = true;
+    } else if (progressed && !video.ended && cur > state.adGate.maxWatchedVideoSec) {
       state.adGate.maxWatchedVideoSec = cur;
       state.adGate.hasStartedVideo = true;
     }
@@ -1506,6 +1527,12 @@ import { initPwaSupport } from './src/lib/pwa.js';
     state.adGate.lastVideoTime = cur;
 
     const watchedSec = Math.min(durationSec, state.adGate.maxWatchedVideoSec);
+    if ((watchedSec >= durationSec - 0.25 && state.adGate.hasStartedVideo) ||
+        (video.ended && state.adGate.hasStartedVideo && watchedSec >= Math.max(1, durationSec - 2.2))) {
+      void finalizeAdGateCompletion();
+      return;
+    }
+
     const pct = Math.min(99.5, (watchedSec / durationSec) * 100);
     const secondsLeft = Math.max(1, Math.ceil(durationSec - watchedSec));
 
@@ -1513,8 +1540,15 @@ import { initPwaSupport } from './src/lib/pwa.js';
       dom.adGateProgressFill.style.width = `${pct.toFixed(1)}%`;
     }
 
-    const isPausedByDevice = video.paused && !document.hidden && video.readyState >= 3 && state.adGate.stallTicks >= 4;
-    const isBufferingNow = !video.ended && (video.readyState < 3 || video.paused || state.adGate.stallTicks >= 4);
+    // Recover automatically into branded 21s showcase if video stream stalls or codec fails to start
+    if ((!state.adGate.hasStartedVideo && state.adGate.stallTicks >= 22) ||
+        (state.adGate.hasStartedVideo && state.adGate.stallTicks >= 34)) {
+      showAdGateFallbackStage('Yashraj Frames Studio Preview');
+      return;
+    }
+
+    const isPausedByDevice = video.paused && !document.hidden && state.adGate.stallTicks >= 5;
+    const isBufferingNow = !video.ended && (video.readyState < 2 || video.paused || state.adGate.stallTicks >= 5);
 
     if (isBufferingNow) {
       if (!state.adGate.hasStartedVideo) {
@@ -1523,7 +1557,9 @@ import { initPwaSupport } from './src/lib/pwa.js';
           isPausedByDevice ? 'Tap below to start the ad video' : 'Loading Yashraj Frames ad...',
           isPausedByDevice
         );
-        if (dom.lblAdGateCountdown) dom.lblAdGateCountdown.textContent = 'Loading ad...';
+        if (dom.lblAdGateCountdown) {
+          dom.lblAdGateCountdown.textContent = isPausedByDevice ? 'Tap Play to start' : 'Loading ad...';
+        }
       } else {
         setAdGateBufferingUI(
           true,
@@ -1718,6 +1754,9 @@ import { initPwaSupport } from './src/lib/pwa.js';
 
     state.adGate.resolvedPrompt = finalPrompt;
     updateAccountAndSubscriptionUI();
+    if (state.activeModalPin && pin && Number(state.activeModalPin.id) === Number(pin.id)) {
+      applyModalPromptAccessUI(state.activeModalPin);
+    }
 
     const trialAfter = getFreeTrialState();
     const remainMsg = trialAfter.remaining > 0
@@ -1870,9 +1909,11 @@ import { initPwaSupport } from './src/lib/pwa.js';
         dom.adGateVideo.volume = 1;
         setAdGateBufferingUI(true, 'Loading Yashraj Frames ad...', false);
         try {
-          dom.adGateVideo.currentTime = 0;
-          if (dom.adGateVideo.networkState === 3 || dom.adGateVideo.error) {
+          if (dom.adGateVideo.readyState === 0 || dom.adGateVideo.networkState === 3 || dom.adGateVideo.error) {
             dom.adGateVideo.load();
+          }
+          if (dom.adGateVideo.readyState >= 1) {
+            dom.adGateVideo.currentTime = 0;
           }
           const playPromise = dom.adGateVideo.play();
           if (playPromise && typeof playPromise.catch === 'function') {
@@ -1887,12 +1928,14 @@ import { initPwaSupport } from './src/lib/pwa.js';
                 mutedRetry.catch(() => {
                   // Let user tap Resume rather than skipping the video
                   setAdGateBufferingUI(true, 'Tap below to play the Yashraj Frames ad', true);
+                  if (dom.lblAdGateCountdown) dom.lblAdGateCountdown.textContent = 'Tap Play to start';
                 });
               }
             });
           }
         } catch {
           setAdGateBufferingUI(true, 'Tap below to play the Yashraj Frames ad', true);
+          if (dom.lblAdGateCountdown) dom.lblAdGateCountdown.textContent = 'Tap Play to start';
         }
       } else {
         showAdGateFallbackStage('Yashraj Frames Showcase');
@@ -1953,10 +1996,11 @@ import { initPwaSupport } from './src/lib/pwa.js';
 
     const trial = getFreeTrialState();
     const pin = options.pin || getAllPrompts().find(p => Number(p.id) === Number(pinId)) || null;
+    const alreadyUnlockedTrial = !trial.isPaid && isTrialPinUnlockedInSession(pin);
 
     if (trial.isPaid) {
       if (!enforceLockedPromptAction('Prompt copy', pin)) return false;
-    } else {
+    } else if (!alreadyUnlockedTrial) {
       if (!trial.canUseTrial) {
         enforceLockedPromptAction('Prompt copy', pin);
         return false;
@@ -1972,15 +2016,16 @@ import { initPwaSupport } from './src/lib/pwa.js';
       });
     }
 
-    if (!promptText) return false;
+    const effectivePromptText = promptText || (pin ? pin.prompt : '');
+    if (!effectivePromptText) return false;
     try {
-      const ok = await writeTextToClipboardDirect(promptText);
+      const ok = await writeTextToClipboardDirect(effectivePromptText);
       if (!ok) {
         if (notify) showToast('Unable to copy to clipboard');
         return false;
       }
       recordRecent(pinId);
-      if (typeof cloudSync !== 'undefined' && cloudSync.user) {
+      if (trial.isPaid && typeof cloudSync !== 'undefined' && cloudSync.user) {
         cloudSync.recordPromptUsage({
           pinId: Number(pinId),
           pinTitle: pin?.title || `Style #${pinId}`,
@@ -2308,9 +2353,11 @@ import { initPwaSupport } from './src/lib/pwa.js';
 
   function executeAiAutoTake(pin, targetKey) {
     const trial = getFreeTrialState();
+    const alreadyUnlockedTrial = !trial.isPaid && isTrialPinUnlockedInSession(pin);
+
     if (trial.isPaid) {
       if (!enforceLockedPromptAction('AI Auto Take redirect', pin)) return;
-    } else {
+    } else if (!alreadyUnlockedTrial) {
       if (!trial.canUseTrial) {
         enforceLockedPromptAction('AI Auto Take redirect', pin);
         return;
@@ -2334,7 +2381,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
     // Synchronous clipboard copy BEFORE opening tab so browser user activation is preserved
     copyPromptSync(cleanPrompt, pin.id, { skipTelemetry: true, pin });
 
-    if (typeof cloudSync !== 'undefined' && cloudSync.user) {
+    if (trial.isPaid && typeof cloudSync !== 'undefined' && cloudSync.user) {
       cloudSync.recordPromptUsage({
         pinId: pin.id,
         pinTitle: pin.title,
@@ -8049,7 +8096,8 @@ Looking forward to welcoming you! Thank you.`);
     const access = trial.access;
     const isRestrictedSelectedPlan = trial.isPaid && isSelectedPromptsPlan(access);
     const isPinSelectedInPlan = !isRestrictedSelectedPlan || hasPromptAccessForPin(pin);
-    const canInteract = (trial.isPaid && isPinSelectedInPlan) || (!trial.isPaid && trial.canUseTrial);
+    const isTrialUnlockedPin = !trial.isPaid && isTrialPinUnlockedInSession(pin);
+    const canInteract = (trial.isPaid && isPinSelectedInPlan) || (!trial.isPaid && (trial.canUseTrial || isTrialUnlockedPin));
 
     if (!canInteract) {
       if (dom.modalPromptText) dom.modalPromptText.textContent = '';
@@ -9958,6 +10006,17 @@ Looking forward to welcoming you! Thank you.`);
         else openClerkAuthModal('signIn');
       });
     }
+    if (dom.btnModalTrialWatchAd) {
+      dom.btnModalTrialWatchAd.addEventListener('click', () => {
+        if (!state.activeModalPin) return;
+        void copyPromptToClipboard(
+          getCustomizedPrompt(state.activeModalPin),
+          state.activeModalPin.id,
+          true,
+          { pin: state.activeModalPin, customizerApplied: true }
+        );
+      });
+    }
 
     // 21-Second Unskippable Ad Gate Handlers & Anti-Bypass Guards
     if (dom.btnAdGateMute) {
@@ -10044,12 +10103,17 @@ Looking forward to welcoming you! Thank you.`);
         const durationSec = (Number.isFinite(dom.adGateVideo.duration) && dom.adGateVideo.duration > 1)
           ? dom.adGateVideo.duration
           : AD_GATE_DURATION_SEC;
-        if (state.adGate.maxWatchedVideoSec >= Math.max(0.5, durationSec - 1.25)) {
+        const watchedEnough =
+          state.adGate.maxWatchedVideoSec >= Math.max(0.5, durationSec - 2.2) ||
+          (durationSec <= 25 && state.adGate.hasStartedVideo && state.adGate.maxWatchedVideoSec >= 1);
+        if (watchedEnough) {
           void finalizeAdGateCompletion();
         } else {
           // Guard against forced skip to end: resume from last watched position
-          dom.adGateVideo.currentTime = state.adGate.maxWatchedVideoSec;
-          dom.adGateVideo.play().catch(() => {});
+          try { dom.adGateVideo.currentTime = state.adGate.maxWatchedVideoSec; } catch {}
+          dom.adGateVideo.play().catch(() => {
+            setAdGateBufferingUI(true, 'Tap below to resume the ad', true);
+          });
         }
       });
     }

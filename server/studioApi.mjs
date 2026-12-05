@@ -1894,7 +1894,7 @@ export async function handleStudioApiRequest(req, res) {
 
     if (!isPaidUser) {
       const subRes = await supaRest(
-        `user_subscriptions?user_id=eq.${encodeURIComponent(authedUser.id)}&select=plan_status,current_period_end`
+        `user_subscriptions?user_id=eq.${encodeURIComponent(authedUser.id)}&select=plan_tier,plan_status,current_period_end`
       );
       const supaRow = Array.isArray(subRes.data) && subRes.data[0] ? subRes.data[0] : null;
       const merged = buildMergedSubscriber(authedUser, supaRow);
@@ -1966,10 +1966,14 @@ export async function handleStudioApiRequest(req, res) {
         lastActiveAt: nowIso,
         recentPromptLogs: [newLog, ...prevLogs].slice(0, 25)
       };
-      await clerkRequest(`/users/${encodeURIComponent(authedUser.id)}/metadata`, {
+      const clerkPatch = await clerkRequest(`/users/${encodeURIComponent(authedUser.id)}/metadata`, {
         method: 'PATCH',
         body: JSON.stringify({ public_metadata: nextMeta })
       });
+      if (!clerkPatch.ok) {
+        sendJson(res, 500, { ok: false, error: 'Could not update free trial credit right now. Please try again.' });
+        return true;
+      }
       freeTrialUsed = nextTrialUsed;
     }
 
@@ -2316,7 +2320,11 @@ export async function handleStudioApiRequest(req, res) {
   if (pathname === '/api/telemetry/track' && method === 'POST') {
     const FREE_TRIAL_LIMIT = 5;
     const body = await readJsonBody(req);
-    const currentMerged = buildMergedSubscriber(auth.user, null);
+    const subRes = await supaRest(
+      `user_subscriptions?user_id=eq.${encodeURIComponent(auth.user.id)}&select=plan_tier,plan_status,current_period_end`
+    );
+    const supaRow = Array.isArray(subRes.data) && subRes.data[0] ? subRes.data[0] : null;
+    const currentMerged = buildMergedSubscriber(auth.user, supaRow);
     const currentMeta = (auth.user.public_metadata && typeof auth.user.public_metadata === 'object')
       ? auth.user.public_metadata
       : {};

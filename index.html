@@ -1330,7 +1330,11 @@
                   <svg style="width: 15px; height: 15px;"><use href="#icon-lock"></use></svg>
                   <span>Protected during Free Trial</span>
                 </div>
-                <p>Press <strong>Copy Prompt</strong> or <strong>AI Auto Take</strong> to watch the 21s Yashraj Frames showcase and unlock this prompt.</p>
+                <p>Watch a short 21s Yashraj Frames preview to unlock, reveal, and copy this studio prompt.</p>
+                <button type="button" class="btn-modal-trial-watch-ad" id="btnModalTrialWatchAd">
+                  <svg style="width: 14px; height: 14px;"><use href="#icon-sparkles"></use></svg>
+                  <span>Watch 21s Ad to Unlock</span>
+                </button>
               </div>
             </div>
           </div>
@@ -2007,10 +2011,10 @@
     <div class="pinterest-modal-backdrop ad-gate-backdrop" id="studioAdGateModal" role="dialog" aria-modal="true" aria-labelledby="adGateTitle">
       <div class="ad-gate-card">
         <div class="ad-gate-video-stage" id="adGateVideoStage">
-          <video id="adGateVideo" class="ad-gate-video" playsinline webkit-playsinline preload="auto" disablePictureInPicture controlsList="nodownload noplaybackrate noremoteplayback">
+          <video id="adGateVideo" class="ad-gate-video" playsinline webkit-playsinline preload="metadata" disablePictureInPicture controlsList="nodownload noplaybackrate noremoteplayback">
+            <source src="/assets/prompts/yashrajframead.mp4" type="video/mp4" />
             <source src="assets/prompts/yashrajframead.mp4" type="video/mp4" />
             <source src="yashrajframead.mp4" type="video/mp4" />
-            <source src="assets/yashrajframead.mp4" type="video/mp4" />
           </video>
 
           <!-- Low-Network Buffering / Loading Overlay (Timer stays paused while loading) -->
