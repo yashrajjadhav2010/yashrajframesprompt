@@ -381,6 +381,12 @@ export class StudioCloudSync {
     this.inFlightStyleRequests = new Map();
     this.lastStylePromptUnlocked = null;
     this.pinBadges = {};
+    this.upiConfig = {
+      upiId: '',
+      payeeName: 'Yashraj Frames Studio',
+      configured: false,
+      updatedAt: null
+    };
   }
 
   async getSessionJwt() {
@@ -1037,6 +1043,54 @@ export class StudioCloudSync {
       pinId: String(pinId),
       badge: res.data?.badge || null,
       badges: this.pinBadges
+    };
+  }
+
+  async fetchUpiConfig() {
+    try {
+      const res = await fetch('/api/upi-config', { method: 'GET', cache: 'no-store' });
+      if (!res.ok) return { ok: false, config: this.upiConfig };
+      const data = await res.json();
+      if (data?.ok) {
+        this.upiConfig = {
+          upiId: String(data.upiId || '').trim(),
+          payeeName: String(data.payeeName || 'Yashraj Frames Studio').trim() || 'Yashraj Frames Studio',
+          configured: Boolean(data.configured && data.upiId),
+          updatedAt: data.updatedAt || null
+        };
+        return { ok: true, config: this.upiConfig };
+      }
+      return { ok: false, config: this.upiConfig };
+    } catch (err) {
+      console.warn('fetchUpiConfig failed:', err);
+      return { ok: false, config: this.upiConfig };
+    }
+  }
+
+  async saveUpiConfig({ upiId = '', payeeName = '', clear = false } = {}) {
+    if (!this.user || !this.isAdmin()) {
+      return { ok: false, error: 'Managing studio UPI settings is restricted to Studio Admin' };
+    }
+    const res = await this.apiFetch('/api/admin/upi-config', {
+      method: 'POST',
+      body: {
+        upiId: String(upiId || '').trim(),
+        payeeName: String(payeeName || '').trim(),
+        clear: Boolean(clear)
+      }
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.data?.error || 'Failed to save UPI configuration' };
+    }
+    this.upiConfig = {
+      upiId: String(res.data?.upiId || '').trim(),
+      payeeName: String(res.data?.payeeName || 'Yashraj Frames Studio').trim() || 'Yashraj Frames Studio',
+      configured: Boolean(res.data?.configured && res.data?.upiId),
+      updatedAt: res.data?.updatedAt || null
+    };
+    return {
+      ok: true,
+      config: this.upiConfig
     };
   }
 

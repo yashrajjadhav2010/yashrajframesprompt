@@ -323,7 +323,65 @@ async function readPaymentReceiptImage(requestId) {
 
 let cachedEnv = null;
 let cachedJwks = { fetchedAt: 0, keys: [] };
-let cachedAdminDir = { fetchedAt: 0, ids: null, pinBadges: {} };
+let cachedAdminDir = { fetchedAt: 0, ids: null, pinBadges: {}, upiConfig: null };
+
+const DEFAULT_UPI_PAYEE_NAME = 'Yashraj Frames Studio';
+const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,32}$/;
+
+function normalizeUpiId(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean) return '';
+  return UPI_ID_REGEX.test(clean) ? clean : '';
+}
+
+function normalizeUpiPayeeName(raw) {
+  const clean = String(raw || '')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
+  return clean || DEFAULT_UPI_PAYEE_NAME;
+}
+
+function normalizeUpiConfig(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const upiId = normalizeUpiId(raw.upiId);
+  const payeeName = normalizeUpiPayeeName(raw.payeeName);
+  const cleared = Boolean(raw.cleared);
+  const updatedAt = typeof raw.updatedAt === 'string' && raw.updatedAt.trim() ? raw.updatedAt.trim() : null;
+  if (!upiId && !cleared) return null;
+  return { upiId, payeeName, cleared, updatedAt };
+}
+
+function resolveUpiConfig(metaConfig) {
+  const cfg = getEnvConfig();
+  const normalizedMeta = normalizeUpiConfig(metaConfig);
+  if (normalizedMeta) {
+    if (normalizedMeta.cleared && !normalizedMeta.upiId) {
+      return {
+        upiId: '',
+        payeeName: normalizedMeta.payeeName || cfg.studioUpiName || DEFAULT_UPI_PAYEE_NAME,
+        configured: false,
+        updatedAt: normalizedMeta.updatedAt || null
+      };
+    }
+    if (normalizedMeta.upiId) {
+      return {
+        upiId: normalizedMeta.upiId,
+        payeeName: normalizedMeta.payeeName || cfg.studioUpiName || DEFAULT_UPI_PAYEE_NAME,
+        configured: true,
+        updatedAt: normalizedMeta.updatedAt || null
+      };
+    }
+  }
+  const envUpiId = normalizeUpiId(cfg.studioUpiId);
+  return {
+    upiId: envUpiId,
+    payeeName: normalizeUpiPayeeName(cfg.studioUpiName),
+    configured: Boolean(envUpiId),
+    updatedAt: null
+  };
+}
 
 const VALID_BADGE_TONES = new Set(['crimson', 'amazon', 'flipkart', 'gold', 'emerald', 'violet']);
 
@@ -404,7 +462,9 @@ function getEnvConfig() {
     clerkSecretKey: pick(['CLERK_SECRET_KEY']),
     clerkPublishableKey: pick(['VITE_CLERK_PUBLISHABLE_KEY', 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY', 'CLERK_PUBLISHABLE_KEY']),
     supabaseUrl,
-    supabaseSecretKey: pick(['SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY'])
+    supabaseSecretKey: pick(['SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY']),
+    studioUpiId: pick(['STUDIO_UPI_ID', 'VITE_STUDIO_UPI_ID']),
+    studioUpiName: pick(['STUDIO_UPI_NAME', 'VITE_STUDIO_UPI_NAME'])
   };
   return cachedEnv;
 }
@@ -897,13 +957,26 @@ async function resolveAdminDirectory(forceRefresh = false) {
   if (res.ok && Array.isArray(res.data)) {
     const ids = new Set(res.data.map(u => u.id).filter(Boolean));
     let mergedBadges = {};
+    let resolvedMetaUpi = null;
     for (const adminUser of res.data) {
       const metaBadges = adminUser?.public_metadata?.pinBadges;
       if (metaBadges && typeof metaBadges === 'object') {
         mergedBadges = { ...mergedBadges, ...compactPinBadgesMap(metaBadges) };
       }
+      const metaUpi = normalizeUpiConfig(adminUser?.public_metadata?.upiConfig);
+      if (metaUpi) {
+        if (!resolvedMetaUpi) {
+          resolvedMetaUpi = metaUpi;
+        } else {
+          const prevTs = new Date(resolvedMetaUpi.updatedAt || 0).getTime() || 0;
+          const nextTs = new Date(metaUpi.updatedAt || 0).getTime() || 0;
+          if (nextTs >= prevTs) {
+            resolvedMetaUpi = metaUpi;
+          }
+        }
+      }
     }
-    cachedAdminDir = { fetchedAt: now, ids, pinBadges: mergedBadges };
+    cachedAdminDir = { fetchedAt: now, ids, pinBadges: mergedBadges, upiConfig: resolvedMetaUpi };
     return cachedAdminDir;
   }
   return cachedAdminDir;
@@ -959,6 +1032,19 @@ export async function handleStudioApiRequest(req, res) {
       ok: true,
       badges: expandPinBadgesMap(dir.pinBadges)
     });
+    return true;
+  }
+
+  if (pathname === '/api/upi-config' && method === 'GET') {
+    const dir = await resolveAdminDirectory(false);
+    const resolved = resolveUpiConfig(dir.upiConfig);
+    sendJson(res, 200, {
+      ok: true,
+      upiId: resolved.upiId,
+      payeeName: resolved.payeeName,
+      configured: resolved.configured,
+      updatedAt: resolved.updatedAt
+    }, { 'Cache-Control': 'no-store' });
     return true;
   }
 
@@ -2077,7 +2163,8 @@ export async function handleStudioApiRequest(req, res) {
     cachedAdminDir = {
       fetchedAt: Date.now(),
       ids: existingIds,
-      pinBadges: nextBadges
+      pinBadges: nextBadges,
+      upiConfig: cachedAdminDir.upiConfig || null
     };
 
     const expandedAll = expandPinBadgesMap(nextBadges);
@@ -2086,6 +2173,81 @@ export async function handleStudioApiRequest(req, res) {
       pinId,
       badge: expandedAll[pinId] || null,
       badges: expandedAll
+    });
+    return true;
+  }
+
+  // 9. Save / Clear Global Studio UPI QR Config (Strictly yashrajart1999@gmail.com)
+  if (pathname === '/api/admin/upi-config' && method === 'POST') {
+    if (!auth.isAdmin) {
+      sendJson(res, 403, { ok: false, error: 'Managing studio UPI settings is restricted to Studio Admin' });
+      return true;
+    }
+
+    const body = await readJsonBody(req);
+    const shouldClear = Boolean(body.clear) || !String(body.upiId ?? '').trim();
+    const rawUpiId = String(body.upiId ?? '').trim();
+    const payeeName = normalizeUpiPayeeName(body.payeeName);
+
+    let nextUpiConfig;
+    if (shouldClear) {
+      nextUpiConfig = {
+        upiId: '',
+        payeeName,
+        cleared: true,
+        updatedAt: new Date().toISOString()
+      };
+    } else {
+      const validUpi = normalizeUpiId(rawUpiId);
+      if (!validUpi) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Enter a valid UPI ID (e.g. yourname@okaxis, 7588598293@ybl, or shop@paytm).'
+        });
+        return true;
+      }
+      nextUpiConfig = {
+        upiId: validUpi,
+        payeeName,
+        cleared: false,
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    const currentMeta = (auth.user.public_metadata && typeof auth.user.public_metadata === 'object')
+      ? { ...auth.user.public_metadata }
+      : {};
+    const nextMeta = { ...currentMeta, upiConfig: nextUpiConfig };
+
+    const clerkPatch = await clerkRequest(
+      `/users/${encodeURIComponent(auth.user.id)}/metadata`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ public_metadata: nextMeta })
+      }
+    );
+
+    if (!clerkPatch.ok) {
+      sendJson(res, 500, { ok: false, error: 'Failed to save Studio UPI config in Clerk metadata' });
+      return true;
+    }
+
+    const existingIds = cachedAdminDir.ids instanceof Set ? cachedAdminDir.ids : new Set([auth.user.id]);
+    existingIds.add(auth.user.id);
+    cachedAdminDir = {
+      fetchedAt: Date.now(),
+      ids: existingIds,
+      pinBadges: cachedAdminDir.pinBadges || {},
+      upiConfig: nextUpiConfig
+    };
+
+    const resolved = resolveUpiConfig(nextUpiConfig);
+    sendJson(res, 200, {
+      ok: true,
+      upiId: resolved.upiId,
+      payeeName: resolved.payeeName,
+      configured: resolved.configured,
+      updatedAt: resolved.updatedAt
     });
     return true;
   }

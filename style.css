@@ -8995,6 +8995,99 @@ body:not(.is-admin-user) #btnModalDeleteCustom {
   background: #E8D09E;
 }
 
+/* Studio UPI QR Configuration in Admin Console */
+.admin-upi-section {
+  margin-top: 18px;
+  padding: 18px;
+  border-radius: 12px;
+  background: #16181D;
+  border: 1px solid rgba(214, 184, 121, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-upi-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 230px;
+  gap: 16px;
+  align-items: center;
+}
+
+.admin-upi-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #121317;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.admin-upi-inputs-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 12px;
+}
+
+.admin-upi-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-upi-status-text {
+  font-size: 0.78rem;
+  color: #CBD5E1;
+  line-height: 1.35;
+}
+
+.admin-upi-status-text.is-ready {
+  color: #86EFAC;
+}
+
+.admin-upi-status-text.is-error {
+  color: #FCA5A5;
+}
+
+.admin-upi-preview-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #121317;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: center;
+}
+
+.admin-upi-canvas-frame {
+  padding: 8px;
+}
+
+.admin-upi-preview-card.is-empty .admin-upi-canvas-frame {
+  opacity: 0.35;
+}
+
+.admin-upi-preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.admin-upi-preview-meta strong {
+  font-size: 0.78rem;
+  color: var(--accent-gold);
+}
+
+.admin-upi-preview-meta span {
+  font-size: 0.71rem;
+  color: #94A3B8;
+  line-height: 1.3;
+}
+
 /* Admin Console Spotlight Badges Manager */
 .admin-badges-section {
   margin-top: 18px;
@@ -10192,6 +10285,200 @@ body:not(.is-admin-user) #btnModalDeleteCustom {
   gap: 14px;
 }
 
+.pro-upi-qr-box {
+  border-radius: 14px;
+  border: 1px solid rgba(214, 184, 121, 0.34);
+  background: linear-gradient(155deg, rgba(214, 184, 121, 0.09), rgba(20, 21, 27, 0.92));
+  padding: 14px;
+}
+
+.pro-upi-ready {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pro-upi-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pro-upi-head-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pro-upi-head-title strong {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #FFFDF7;
+}
+
+.pro-upi-head-title span {
+  font-size: 0.74rem;
+  color: #BFB8AA;
+}
+
+.pro-upi-amount-pill {
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(214, 184, 121, 0.18);
+  border: 1px solid rgba(214, 184, 121, 0.45);
+  color: #F4D58D;
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.pro-upi-layout {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+}
+
+.pro-upi-canvas-frame {
+  background: #ffffff;
+  padding: 10px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+}
+
+.pro-upi-canvas-frame canvas {
+  display: block;
+  border-radius: 4px;
+}
+
+.pro-upi-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pro-upi-payee-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pro-upi-meta-label {
+  font-size: 0.69rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #9B9487;
+  font-weight: 700;
+}
+
+.pro-upi-payee-row strong {
+  font-size: 0.86rem;
+  color: #FFFDF7;
+}
+
+.pro-upi-id-code {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: #F4D58D;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
+  padding: 4px 8px;
+  word-break: break-all;
+}
+
+.pro-upi-plan-note {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: #C7C0B3;
+}
+
+.pro-upi-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.pro-upi-action-btn,
+.pro-upi-app-link {
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 0.77rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  text-decoration: none;
+  transition: filter 0.15s ease, background-color 0.15s ease;
+}
+
+.pro-upi-action-btn {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #F5F2EB;
+}
+
+.pro-upi-action-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.pro-upi-app-link {
+  border: 1px solid #E8D09E;
+  background: linear-gradient(135deg, #D6B879 0%, #C4A25B 100%);
+  color: #111215;
+}
+
+.pro-upi-app-link:hover {
+  filter: brightness(1.06);
+}
+
+.pro-upi-missing-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pro-upi-missing-copy strong {
+  display: block;
+  font-size: 0.86rem;
+  color: #F4D58D;
+  margin-bottom: 4px;
+}
+
+.pro-upi-missing-copy p {
+  font-size: 0.78rem;
+  color: #C7C0B3;
+  line-height: 1.45;
+}
+
+.pro-upi-admin-setup-btn {
+  align-self: flex-start;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(214, 184, 121, 0.45);
+  background: rgba(214, 184, 121, 0.14);
+  color: #F4D58D;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pro-upi-admin-setup-btn:hover {
+  background: rgba(214, 184, 121, 0.24);
+}
+
 .pro-proof-field {
   display: flex;
   flex-direction: column;
@@ -11134,6 +11421,26 @@ body:not(.is-admin-user) #btnModalDeleteCustom {
 
   .selection-picker-footer button {
     width: 100%;
+  }
+
+  .admin-upi-grid,
+  .admin-upi-inputs-row {
+    grid-template-columns: 1fr;
+  }
+
+  .pro-upi-layout {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .pro-upi-meta {
+    width: 100%;
+    align-items: center;
+  }
+
+  .pro-upi-btn-row {
+    justify-content: center;
   }
 }
 

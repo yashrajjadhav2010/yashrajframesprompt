@@ -218,7 +218,14 @@ import { initPwaSupport } from './src/lib/pwa.js';
       saving: false
     },
     adminReceiptObjectUrl: '',
-    adminReceiptLoadedKey: ''
+    adminReceiptLoadedKey: '',
+    upiConfig: {
+      upiId: '',
+      payeeName: 'Yashraj Frames Studio',
+      configured: false,
+      saving: false
+    },
+    proUpiUri: ''
   };
 
   const promptList = (Array.isArray(importedPrompts) && importedPrompts.length > 0)
@@ -346,6 +353,18 @@ import { initPwaSupport } from './src/lib/pwa.js';
     lblProProofUserName: document.getElementById('lblProProofUserName'),
     lblProProofUserEmail: document.getElementById('lblProProofUserEmail'),
     proProofFormSection: document.getElementById('proProofFormSection'),
+    proUpiQrBox: document.getElementById('proUpiQrBox'),
+    proUpiQrReady: document.getElementById('proUpiQrReady'),
+    proUpiQrMissing: document.getElementById('proUpiQrMissing'),
+    lblProUpiAmount: document.getElementById('lblProUpiAmount'),
+    proUpiQrCanvas: document.getElementById('proUpiQrCanvas'),
+    lblProUpiPayeeName: document.getElementById('lblProUpiPayeeName'),
+    lblProUpiId: document.getElementById('lblProUpiId'),
+    lblProUpiPlanNote: document.getElementById('lblProUpiPlanNote'),
+    btnCopyProUpiId: document.getElementById('btnCopyProUpiId'),
+    linkProUpiApp: document.getElementById('linkProUpiApp'),
+    btnDownloadProUpiQr: document.getElementById('btnDownloadProUpiQr'),
+    btnAdminConfigureUpiFromModal: document.getElementById('btnAdminConfigureUpiFromModal'),
     proReceiptDropzone: document.getElementById('proReceiptDropzone'),
     inputProReceiptFile: document.getElementById('inputProReceiptFile'),
     proReceiptDropPrompt: document.getElementById('proReceiptDropPrompt'),
@@ -603,6 +622,17 @@ import { initPwaSupport } from './src/lib/pwa.js';
     btnAdminApplyPinBadge: document.getElementById('btnAdminApplyPinBadge'),
     btnAdminClearPinBadge: document.getElementById('btnAdminClearPinBadge'),
     adminBadgedPinsGrid: document.getElementById('adminBadgedPinsGrid'),
+    adminUpiSection: document.getElementById('adminUpiSection'),
+    lblAdminUpiConfigPill: document.getElementById('lblAdminUpiConfigPill'),
+    txtAdminUpiId: document.getElementById('txtAdminUpiId'),
+    txtAdminUpiPayeeName: document.getElementById('txtAdminUpiPayeeName'),
+    btnAdminSaveUpiConfig: document.getElementById('btnAdminSaveUpiConfig'),
+    btnAdminClearUpiConfig: document.getElementById('btnAdminClearUpiConfig'),
+    lblAdminUpiStatus: document.getElementById('lblAdminUpiStatus'),
+    adminUpiPreviewCard: document.getElementById('adminUpiPreviewCard'),
+    adminUpiPreviewCanvas: document.getElementById('adminUpiPreviewCanvas'),
+    lblAdminUpiPreviewTitle: document.getElementById('lblAdminUpiPreviewTitle'),
+    lblAdminUpiPreviewCaption: document.getElementById('lblAdminUpiPreviewCaption'),
 
     // Framing Studio Elements
     fileCustomerPhotoInput: document.getElementById('fileCustomerPhotoInput'),
@@ -3192,6 +3222,127 @@ import { initPwaSupport } from './src/lib/pwa.js';
     if (dom.lblProReceiptFileMeta) dom.lblProReceiptFileMeta.textContent = '';
   }
 
+  function isValidUpiIdFormat(upiId) {
+    return /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,32}$/.test(String(upiId || '').trim());
+  }
+
+  function buildUpiPaymentUri({ upiId, payeeName = 'Yashraj Frames Studio', amount = 0, note = 'Yashraj Frames Plan' }) {
+    const cleanPa = String(upiId || '').trim();
+    const cleanPn = String(payeeName || 'Yashraj Frames Studio').trim() || 'Yashraj Frames Studio';
+    const numericAmount = Number(amount);
+    const cleanNote = String(note || 'Yashraj Frames Plan')
+      .replace(/[^a-zA-Z0-9 ]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 40) || 'Yashraj Frames Plan';
+    const params = [
+      `pa=${encodeURIComponent(cleanPa)}`,
+      `pn=${encodeURIComponent(cleanPn)}`,
+      ...(Number.isFinite(numericAmount) && numericAmount > 0 ? [`am=${encodeURIComponent(numericAmount.toFixed(2))}`] : []),
+      'cu=INR',
+      `tn=${encodeURIComponent(cleanNote)}`
+    ];
+    return `upi://pay?${params.join('&')}`;
+  }
+
+  function renderProUpiQrSection(tierMeta) {
+    if (!dom.proUpiQrBox) return;
+    const upiId = String(state.upiConfig?.upiId || '').trim();
+    const payeeName = String(state.upiConfig?.payeeName || 'Yashraj Frames Studio').trim() || 'Yashraj Frames Studio';
+    const numericAmount = Number(tierMeta?.amount) || 0;
+    const hasConfiguredUpi = isValidUpiIdFormat(upiId) && numericAmount > 0;
+
+    if (!hasConfiguredUpi) {
+      state.proUpiUri = '';
+      if (dom.proUpiQrReady) dom.proUpiQrReady.style.display = 'none';
+      if (dom.proUpiQrMissing) dom.proUpiQrMissing.style.display = 'flex';
+      if (dom.btnAdminConfigureUpiFromModal) {
+        dom.btnAdminConfigureUpiFromModal.style.display = isAdminUser() ? 'inline-flex' : 'none';
+      }
+      return;
+    }
+
+    if (dom.proUpiQrMissing) dom.proUpiQrMissing.style.display = 'none';
+    if (dom.proUpiQrReady) dom.proUpiQrReady.style.display = 'flex';
+    if (dom.lblProUpiAmount) dom.lblProUpiAmount.textContent = `₹${numericAmount}`;
+    if (dom.lblProUpiPayeeName) dom.lblProUpiPayeeName.textContent = payeeName;
+    if (dom.lblProUpiId) dom.lblProUpiId.textContent = upiId;
+    if (dom.lblProUpiPlanNote) {
+      dom.lblProUpiPlanNote.textContent = `Pre-filled ₹${numericAmount} for ${tierMeta.name} (${tierMeta.durationLabel}). Scan & pay, then upload your screenshot below.`;
+    }
+
+    const upiUri = buildUpiPaymentUri({
+      upiId,
+      payeeName,
+      amount: numericAmount,
+      note: `Yashraj ${tierMeta.id} ${tierMeta.duration}`
+    });
+    state.proUpiUri = upiUri;
+    if (dom.linkProUpiApp) {
+      dom.linkProUpiApp.href = upiUri;
+    }
+    if (dom.proUpiQrCanvas) {
+      QRCode.toCanvas(dom.proUpiQrCanvas, upiUri, {
+        width: 176,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: {
+          dark: '#0B0C10',
+          light: '#FFFFFF'
+        }
+      }).catch((err) => {
+        console.warn('UPI QR canvas generation failed:', err);
+      });
+    }
+  }
+
+  async function loadUpiConfig() {
+    if (typeof cloudSync === 'undefined') return null;
+    const res = await cloudSync.fetchUpiConfig();
+    if (res?.config) {
+      state.upiConfig = {
+        ...state.upiConfig,
+        upiId: res.config.upiId || '',
+        payeeName: res.config.payeeName || 'Yashraj Frames Studio',
+        configured: Boolean(res.config.configured && res.config.upiId)
+      };
+      if (dom.proPaymentProofModal?.classList.contains('active')) {
+        renderProUpiQrSection(getProTierMeta(state.proProof.tier, state.proProof.duration || state.selectedBillingDuration));
+      }
+      if (isAdminUser() && state.currentView === 'admin') {
+        const editingUpi = document.activeElement === dom.txtAdminUpiId || document.activeElement === dom.txtAdminUpiPayeeName;
+        renderAdminUpiSettings(editingUpi);
+      }
+    }
+    return state.upiConfig;
+  }
+
+  async function handleCopyProUpiId() {
+    const upiId = String(state.upiConfig?.upiId || '').trim();
+    if (!upiId) return;
+    try {
+      await navigator.clipboard.writeText(upiId);
+      showToast(`Copied UPI ID: ${upiId}`);
+    } catch {
+      showToast(`UPI ID: ${upiId}`);
+    }
+  }
+
+  function handleDownloadProUpiQr() {
+    if (!dom.proUpiQrCanvas || !state.proUpiUri) return;
+    try {
+      const dataUrl = dom.proUpiQrCanvas.toDataURL('image/png');
+      const tierMeta = getProTierMeta(state.proProof.tier, state.proProof.duration || state.selectedBillingDuration);
+      const anchor = document.createElement('a');
+      anchor.href = dataUrl;
+      anchor.download = `yashraj-upi-${tierMeta.id}-${tierMeta.amount}.png`;
+      anchor.click();
+      showToast(`Saved ₹${tierMeta.amount} UPI QR image`);
+    } catch {
+      showToast('Could not export QR image automatically');
+    }
+  }
+
   function openProPaymentProofModal(tier, duration = state.selectedBillingDuration) {
     if (!dom.proPaymentProofModal) return;
     if (!cloudSync.user) {
@@ -3220,6 +3371,9 @@ import { initPwaSupport } from './src/lib/pwa.js';
     }
     if (dom.proProofFormSection) dom.proProofFormSection.style.display = 'flex';
     if (dom.proProofSuccessSection) dom.proProofSuccessSection.style.display = 'none';
+
+    renderProUpiQrSection(tierMeta);
+    void loadUpiConfig();
 
     dom.proPaymentProofModal.classList.add('active');
     document.body.style.overflow = 'hidden';
@@ -6480,6 +6634,112 @@ Looking forward to welcoming you! Thank you.`);
     }
 
     renderAdminPinBadgesManager();
+    const editingUpi = document.activeElement === dom.txtAdminUpiId || document.activeElement === dom.txtAdminUpiPayeeName;
+    renderAdminUpiSettings(editingUpi);
+  }
+
+  function renderAdminUpiSettings(preserveInputs = false) {
+    if (!isAdminUser() || !dom.adminUpiSection) return;
+    if (!preserveInputs) {
+      if (dom.txtAdminUpiId) dom.txtAdminUpiId.value = state.upiConfig.upiId || '';
+      if (dom.txtAdminUpiPayeeName) dom.txtAdminUpiPayeeName.value = state.upiConfig.payeeName || 'Yashraj Frames Studio';
+    }
+
+    const draftUpi = (dom.txtAdminUpiId?.value ?? state.upiConfig.upiId ?? '').trim();
+    const draftPayee = (dom.txtAdminUpiPayeeName?.value ?? state.upiConfig.payeeName ?? 'Yashraj Frames Studio').trim() || 'Yashraj Frames Studio';
+    const isSaved = Boolean(state.upiConfig.configured && state.upiConfig.upiId);
+
+    if (dom.lblAdminUpiConfigPill) {
+      dom.lblAdminUpiConfigPill.textContent = isSaved ? `Active · ${state.upiConfig.upiId}` : 'Not Configured';
+    }
+    if (dom.btnAdminSaveUpiConfig) {
+      dom.btnAdminSaveUpiConfig.disabled = Boolean(state.upiConfig.saving);
+      dom.btnAdminSaveUpiConfig.textContent = state.upiConfig.saving ? 'Saving...' : 'Save Studio UPI QR';
+    }
+    if (dom.btnAdminClearUpiConfig) {
+      dom.btnAdminClearUpiConfig.disabled = Boolean(state.upiConfig.saving) || !isSaved;
+    }
+
+    if (dom.adminUpiPreviewCanvas && dom.adminUpiPreviewCard) {
+      if (isValidUpiIdFormat(draftUpi)) {
+        dom.adminUpiPreviewCard.classList.remove('is-empty');
+        if (dom.lblAdminUpiPreviewTitle) dom.lblAdminUpiPreviewTitle.textContent = 'Sample QR · ₹49 Creator';
+        if (dom.lblAdminUpiPreviewCaption) dom.lblAdminUpiPreviewCaption.textContent = `${draftPayee} (${draftUpi})`;
+        const sampleUri = buildUpiPaymentUri({
+          upiId: draftUpi,
+          payeeName: draftPayee,
+          amount: 49,
+          note: 'Yashraj creator 1m'
+        });
+        QRCode.toCanvas(dom.adminUpiPreviewCanvas, sampleUri, {
+          width: 132,
+          margin: 2,
+          errorCorrectionLevel: 'M',
+          color: { dark: '#0B0C10', light: '#FFFFFF' }
+        }).catch(() => {});
+      } else {
+        dom.adminUpiPreviewCard.classList.add('is-empty');
+        const ctx = dom.adminUpiPreviewCanvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, dom.adminUpiPreviewCanvas.width, dom.adminUpiPreviewCanvas.height);
+        }
+        if (dom.lblAdminUpiPreviewTitle) dom.lblAdminUpiPreviewTitle.textContent = 'Live Sample QR · ₹49';
+        if (dom.lblAdminUpiPreviewCaption) {
+          dom.lblAdminUpiPreviewCaption.textContent = draftUpi
+            ? 'Invalid UPI ID format (needs @bank handle)'
+            : 'Enter a UPI ID to preview payment QR';
+        }
+      }
+    }
+  }
+
+  async function handleSaveAdminUpiConfig({ clear = false } = {}) {
+    if (!isAdminUser() || state.upiConfig.saving) return;
+    const upiId = clear ? '' : (dom.txtAdminUpiId?.value || '').trim();
+    const payeeName = (dom.txtAdminUpiPayeeName?.value || '').trim() || 'Yashraj Frames Studio';
+
+    if (!clear && !isValidUpiIdFormat(upiId)) {
+      if (dom.lblAdminUpiStatus) {
+        dom.lblAdminUpiStatus.className = 'admin-upi-status-text is-error';
+        dom.lblAdminUpiStatus.textContent = 'Enter a valid UPI ID (e.g. yourname@okaxis or 7588598293@ybl).';
+      }
+      showToast('Please enter a valid UPI ID with @bank handle.');
+      return;
+    }
+
+    state.upiConfig.saving = true;
+    renderAdminUpiSettings(true);
+    const res = await cloudSync.saveUpiConfig({ upiId, payeeName, clear });
+    state.upiConfig.saving = false;
+
+    if (!res.ok) {
+      if (dom.lblAdminUpiStatus) {
+        dom.lblAdminUpiStatus.className = 'admin-upi-status-text is-error';
+        dom.lblAdminUpiStatus.textContent = res.error || 'Could not save Studio UPI ID.';
+      }
+      renderAdminUpiSettings(true);
+      showToast(res.error || 'Could not save Studio UPI ID.');
+      return;
+    }
+
+    state.upiConfig = {
+      ...state.upiConfig,
+      upiId: res.config.upiId || '',
+      payeeName: res.config.payeeName || 'Yashraj Frames Studio',
+      configured: Boolean(res.config.configured && res.config.upiId),
+      saving: false
+    };
+    if (dom.lblAdminUpiStatus) {
+      dom.lblAdminUpiStatus.className = state.upiConfig.configured
+        ? 'admin-upi-status-text is-ready'
+        : 'admin-upi-status-text';
+      dom.lblAdminUpiStatus.textContent = state.upiConfig.configured
+        ? `Saved globally! All users now see dynamic UPI QR for ${state.upiConfig.upiId}.`
+        : 'UPI ID cleared. Users will see WhatsApp payment instructions.';
+    }
+    renderAdminUpiSettings(false);
+    showToast(state.upiConfig.configured ? `Studio UPI QR active (${state.upiConfig.upiId})` : 'Studio UPI QR cleared');
   }
 
   function renderAdminPinBadgesManager() {
@@ -6580,6 +6840,7 @@ Looking forward to welcoming you! Thank you.`);
         applyServerPinBadges(bRes.badges);
       }
     });
+    void loadUpiConfig();
 
     let res;
     try {
@@ -8135,6 +8396,43 @@ Looking forward to welcoming you! Thank you.`);
         }
       });
     }
+    if (dom.btnCopyProUpiId) {
+      dom.btnCopyProUpiId.addEventListener('click', () => {
+        void handleCopyProUpiId();
+      });
+    }
+    if (dom.btnDownloadProUpiQr) {
+      dom.btnDownloadProUpiQr.addEventListener('click', handleDownloadProUpiQr);
+    }
+    if (dom.btnAdminConfigureUpiFromModal) {
+      dom.btnAdminConfigureUpiFromModal.addEventListener('click', () => {
+        closeProPaymentProofModal();
+        closeAccountPlanModal();
+        if (isAdminUser()) {
+          switchView('admin');
+          setTimeout(() => {
+            dom.adminUpiSection?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            dom.txtAdminUpiId?.focus();
+          }, 120);
+        }
+      });
+    }
+    if (dom.txtAdminUpiId) {
+      dom.txtAdminUpiId.addEventListener('input', () => renderAdminUpiSettings(true));
+    }
+    if (dom.txtAdminUpiPayeeName) {
+      dom.txtAdminUpiPayeeName.addEventListener('input', () => renderAdminUpiSettings(true));
+    }
+    if (dom.btnAdminSaveUpiConfig) {
+      dom.btnAdminSaveUpiConfig.addEventListener('click', () => {
+        void handleSaveAdminUpiConfig({ clear: false });
+      });
+    }
+    if (dom.btnAdminClearUpiConfig) {
+      dom.btnAdminClearUpiConfig.addEventListener('click', () => {
+        void handleSaveAdminUpiConfig({ clear: true });
+      });
+    }
     if (dom.btnAdminInspViewReceipt) {
       dom.btnAdminInspViewReceipt.addEventListener('click', () => {
         if (state.adminReceiptObjectUrl) openLightbox(state.adminReceiptObjectUrl);
@@ -9196,6 +9494,7 @@ Looking forward to welcoming you! Thank you.`);
     });
     cloudSync.init();
     void loadSharedStudioStyles();
+    void loadUpiConfig();
 
     // Auto-lock access immediately if a timed validity period expires mid-session
     setInterval(() => {

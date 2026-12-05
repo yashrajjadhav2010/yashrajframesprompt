@@ -928,6 +928,48 @@
             </aside>
           </div>
 
+          <!-- Studio UPI Payment QR Configuration (Global for all Subscribers) -->
+          <div class="admin-upi-section" id="adminUpiSection">
+            <div class="admin-panel-head">
+              <div>
+                <h3>Studio UPI Payment QR Setup</h3>
+                <span class="admin-panel-sub">Set your UPI ID once here — every user's Payment Modal automatically generates an exact-amount QR code for their selected plan &amp; duration</span>
+              </div>
+              <span class="admin-badge-count-pill" id="lblAdminUpiConfigPill">Not Configured</span>
+            </div>
+
+            <div class="admin-upi-grid">
+              <div class="admin-upi-form">
+                <div class="admin-upi-inputs-row">
+                  <div class="admin-badge-field">
+                    <label for="txtAdminUpiId">Merchant / Studio UPI ID (VPA) *</label>
+                    <input type="text" id="txtAdminUpiId" class="admin-search-input admin-badge-text-input" maxlength="98" placeholder="e.g. yashraj@okaxis or 7588598293@ybl" autocomplete="off" />
+                  </div>
+                  <div class="admin-badge-field">
+                    <label for="txtAdminUpiPayeeName">Display Payee Name</label>
+                    <input type="text" id="txtAdminUpiPayeeName" class="admin-search-input admin-badge-text-input" maxlength="60" placeholder="Yashraj Frames Studio" autocomplete="off" />
+                  </div>
+                </div>
+
+                <div class="admin-upi-actions-row">
+                  <button type="button" class="admin-btn-primary" id="btnAdminSaveUpiConfig">Save Studio UPI QR</button>
+                  <button type="button" class="admin-btn-secondary" id="btnAdminClearUpiConfig">Clear UPI ID</button>
+                  <span class="admin-upi-status-text" id="lblAdminUpiStatus">Enter your GPay, PhonePe, Paytm, or BHIM UPI ID to enable instant QR payments.</span>
+                </div>
+              </div>
+
+              <div class="admin-upi-preview-card" id="adminUpiPreviewCard">
+                <div class="pro-upi-canvas-frame admin-upi-canvas-frame" id="adminUpiPreviewFrame">
+                  <canvas id="adminUpiPreviewCanvas" width="132" height="132" aria-label="Studio UPI QR live preview"></canvas>
+                </div>
+                <div class="admin-upi-preview-meta">
+                  <strong id="lblAdminUpiPreviewTitle">Live Sample QR · ₹49</strong>
+                  <span id="lblAdminUpiPreviewCaption">Preview updates live as you type your UPI ID</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- Pin Spotlight Tags Manager (Flipkart / Amazon Product Badges) -->
           <div class="admin-badges-section" id="adminBadgesSection">
             <div class="admin-panel-head">
@@ -2355,6 +2397,55 @@
         </div>
 
         <div class="pro-proof-body" id="proProofFormSection">
+          <div class="pro-upi-qr-box" id="proUpiQrBox">
+            <div id="proUpiQrReady" class="pro-upi-ready" style="display: none;">
+              <div class="pro-upi-head-row">
+                <div class="pro-upi-head-title">
+                  <strong>Scan &amp; Pay Instant UPI QR</strong>
+                  <span>Works with GPay, PhonePe, Paytm, BHIM &amp; all bank apps</span>
+                </div>
+                <span class="pro-upi-amount-pill" id="lblProUpiAmount">₹49</span>
+              </div>
+
+              <div class="pro-upi-layout">
+                <div class="pro-upi-canvas-frame">
+                  <canvas id="proUpiQrCanvas" width="176" height="176" aria-label="Dynamic UPI payment QR code"></canvas>
+                </div>
+
+                <div class="pro-upi-meta">
+                  <div class="pro-upi-payee-row">
+                    <span class="pro-upi-meta-label">Payee Name</span>
+                    <strong id="lblProUpiPayeeName">Yashraj Frames Studio</strong>
+                  </div>
+                  <div class="pro-upi-payee-row">
+                    <span class="pro-upi-meta-label">UPI ID</span>
+                    <code id="lblProUpiId" class="pro-upi-id-code">yashraj@upi</code>
+                  </div>
+                  <p class="pro-upi-plan-note" id="lblProUpiPlanNote">
+                    Amount pre-filled automatically. After paying, upload your payment screenshot below.
+                  </p>
+                  <div class="pro-upi-btn-row">
+                    <button type="button" class="pro-upi-action-btn" id="btnCopyProUpiId">Copy UPI ID</button>
+                    <a class="pro-upi-app-link" id="linkProUpiApp" href="#">Pay via UPI App</a>
+                    <button type="button" class="pro-upi-action-btn" id="btnDownloadProUpiQr">Save QR</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="proUpiQrMissing" class="pro-upi-missing-box" style="display: none;">
+              <div class="pro-upi-missing-copy">
+                <strong>Pay via UPI / WhatsApp Confirmation (7588598293)</strong>
+                <p>
+                  Studio UPI QR is not yet configured. Message <strong>+91 7588598293</strong> on WhatsApp to confirm payment details, or upload your transfer screenshot below.
+                </p>
+              </div>
+              <button type="button" class="pro-upi-admin-setup-btn" id="btnAdminConfigureUpiFromModal" style="display: none;">
+                Configure Studio UPI QR in Admin Console &rarr;
+              </button>
+            </div>
+          </div>
+
           <div class="pro-proof-field">
             <label class="pro-proof-label" for="inputProReceiptFile">
               Payment Receipt / Screenshot <span class="pro-proof-required">Required *</span>
