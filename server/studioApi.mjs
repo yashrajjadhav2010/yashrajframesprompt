@@ -270,7 +270,8 @@ async function savePaymentReceiptImage(requestId, ownerUserId, receiptDataUrl, d
     requestId: safeId,
     ownerUserId: String(ownerUserId || ''),
     shareToken,
-    planTier: String(details.planTier || 'studio_pro'),
+    planTier: normalizePlanTier(details.planTier || 'pro_elite'),
+    billingDuration: normalizeBillingDuration(details.billingDuration || '1m'),
     userName: String(details.userName || '').slice(0, 80),
     userEmail: String(details.userEmail || '').slice(0, 120),
     utrRef: String(details.utrRef || '').slice(0, 80),
@@ -1433,7 +1434,7 @@ export async function handleStudioApiRequest(req, res) {
     const cleanPayerNote = String(body.payerNote || '').replace(/[<>]/g, '').trim().slice(0, 180);
     const cleanFileName = String(body.receiptFileName || 'payment-receipt.jpg').replace(/[<>]/g, '').trim().slice(0, 80);
     const userEmail = getClerkPrimaryEmail(auth.user);
-    const userName = getClerkFullName(auth.user);
+    const userName = getClerkDisplayName(auth.user);
 
     const requestId = `YFPRO-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const savedReceipt = await savePaymentReceiptImage(requestId, auth.user.id, receiptDataUrl, {
