@@ -225,7 +225,29 @@ import { initPwaSupport } from './src/lib/pwa.js';
       configured: false,
       saving: false
     },
-    proUpiUri: ''
+    proUpiUri: '',
+    pinComments: {
+      pinId: '',
+      items: [],
+      sort: 'top',
+      loading: false,
+      error: '',
+      perspective: '',
+      composerOpen: false,
+      submitting: false,
+      replyingToId: '',
+      replyRootId: '',
+      replyTargetName: '',
+      replyDraft: '',
+      replySubmitting: false,
+      editingId: '',
+      editDraft: '',
+      editSubmitting: false,
+      likingId: '',
+      pinningId: '',
+      deletingId: '',
+      expandedThreads: new Set()
+    }
   };
 
   const promptList = (Array.isArray(importedPrompts) && importedPrompts.length > 0)
@@ -506,6 +528,22 @@ import { initPwaSupport } from './src/lib/pwa.js';
     btnModalExploreCategory: document.getElementById('btnModalExploreCategory'),
     lblModalExploreCatText: document.getElementById('lblModalExploreCatText'),
     modalRelatedGrid: document.getElementById('modalRelatedGrid'),
+    btnModalJumpComments: document.getElementById('btnModalJumpComments'),
+    lblModalTopCommentCount: document.getElementById('lblModalTopCommentCount'),
+    modalCommentsSection: document.getElementById('modalCommentsSection'),
+    lblModalCommentsCount: document.getElementById('lblModalCommentsCount'),
+    commentSortTabs: document.getElementById('commentSortTabs'),
+    modalCommentSignInPrompt: document.getElementById('modalCommentSignInPrompt'),
+    btnModalCommentSignIn: document.getElementById('btnModalCommentSignIn'),
+    modalCommentForm: document.getElementById('modalCommentForm'),
+    lblModalCommentUserAvatar: document.getElementById('lblModalCommentUserAvatar'),
+    commentPerspectiveTabs: document.getElementById('commentPerspectiveTabs'),
+    txtModalCommentInput: document.getElementById('txtModalCommentInput'),
+    lblModalCommentChars: document.getElementById('lblModalCommentChars'),
+    btnModalCommentCancel: document.getElementById('btnModalCommentCancel'),
+    btnModalCommentSubmit: document.getElementById('btnModalCommentSubmit'),
+    modalCommentError: document.getElementById('modalCommentError'),
+    modalCommentsList: document.getElementById('modalCommentsList'),
 
     // 21-Second Unskippable Ad Gate Modal Elements
     studioAdGateModal: document.getElementById('studioAdGateModal'),
@@ -3176,6 +3214,10 @@ import { initPwaSupport } from './src/lib/pwa.js';
     // Live-lock or unlock open pin modal immediately if Realtime changed subscription status
     if (state.activeModalPin) {
       applyModalPromptAccessUI(state.activeModalPin);
+      syncPinCommentComposerAuthUI();
+      if (state.pinComments.pinId === String(state.activeModalPin.id)) {
+        void loadPinComments(state.activeModalPin.id);
+      }
     }
 
     // If user just signed in as admin while #admin is in URL hash, navigate straight there
@@ -7136,8 +7178,10 @@ Looking forward to welcoming you! Thank you.`);
     dom.btnModalCopyLabel.textContent = 'Copy Prompt';
     dom.btnModalCopyPrompt.classList.remove('copied');
 
-    // Reset details scroll & share popover, sync ?pin=<id>, render More Like This suggestions, and show modal
+    // Reset details scroll & share popover, sync ?pin=<id>, load comments, render More Like This suggestions, and show modal
     closePinSharePopover();
+    resetPinCommentComposer();
+    void loadPinComments(pin.id);
     renderModalRelatedPins(pin);
     const detailsScroll = document.getElementById('modalDetailsScroll');
     if (detailsScroll) detailsScroll.scrollTop = 0;
@@ -7145,6 +7189,659 @@ Looking forward to welcoming you! Thank you.`);
     syncPinQueryInUrl(pin.id);
     dom.pinDetailModal.classList.add('active');
     document.body.style.overflow = 'hidden';
+  }
+
+  function formatCommentTimestamp(isoString) {
+    const ms = Date.parse(String(isoString || ''));
+    if (Number.isNaN(ms)) return 'Just now';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diffSec < 45) return 'Just now';
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    if (diffSec < 7 * 86400) return `${Math.floor(diffSec / 86400)}d ago`;
+    return new Date(ms).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+  }
+
+  function getSignedInCommentInitials() {
+    if (typeof cloudSync === 'undefined' || !cloudSync.user) return 'SM';
+    const u = cloudSync.user;
+    const rawName = String(
+      u.fullName ||
+      [u.firstName, u.lastName].filter(Boolean).join(' ') ||
+      u.username ||
+      u.primaryEmailAddress?.emailAddress ||
+      'SM'
+    ).trim();
+    const parts = rawName.split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'SM';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+
+  function createCommentSvgIcon(symbolId, width = 14, height = 14) {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('width', String(width));
+    svg.setAttribute('height', String(height));
+    svg.setAttribute('aria-hidden', 'true');
+    const useEl = document.createElementNS(svgNS, 'use');
+    useEl.setAttribute('href', `#${symbolId}`);
+    svg.appendChild(useEl);
+    return svg;
+  }
+
+  function syncPinCommentComposerAuthUI() {
+    const signedIn = typeof cloudSync !== 'undefined' && Boolean(cloudSync.user);
+    if (dom.modalCommentSignInPrompt) {
+      dom.modalCommentSignInPrompt.style.display = signedIn ? 'none' : 'flex';
+    }
+    if (dom.modalCommentForm) {
+      dom.modalCommentForm.style.display = signedIn ? 'flex' : 'none';
+      const hasDraft = Boolean(dom.txtModalCommentInput && dom.txtModalCommentInput.value.trim().length > 0);
+      dom.modalCommentForm.classList.toggle('is-expanded', Boolean(state.pinComments.composerOpen || hasDraft));
+    }
+    if (dom.lblModalCommentUserAvatar) {
+      dom.lblModalCommentUserAvatar.textContent = getSignedInCommentInitials();
+      dom.lblModalCommentUserAvatar.classList.toggle('is-admin', isAdminUser());
+    }
+    if (dom.commentSortTabs) {
+      dom.commentSortTabs.querySelectorAll('.comment-sort-btn').forEach(btn => {
+        btn.classList.toggle('active', (btn.getAttribute('data-comment-sort') || 'top') === state.pinComments.sort);
+      });
+    }
+    const textVal = dom.txtModalCommentInput ? dom.txtModalCommentInput.value : '';
+    const trimmedLen = textVal.trim().length;
+    const rawLen = textVal.length;
+    if (dom.lblModalCommentChars) {
+      dom.lblModalCommentChars.textContent = `${rawLen} / 500`;
+      dom.lblModalCommentChars.classList.toggle('is-near-limit', rawLen >= 420);
+    }
+    if (dom.btnModalCommentSubmit) {
+      dom.btnModalCommentSubmit.disabled = !signedIn || trimmedLen === 0 || Boolean(state.pinComments.submitting);
+      dom.btnModalCommentSubmit.textContent = state.pinComments.submitting ? 'Posting...' : 'Comment';
+    }
+  }
+
+  function resetPinCommentComposer() {
+    state.pinComments.perspective = '';
+    state.pinComments.error = '';
+    state.pinComments.composerOpen = false;
+    state.pinComments.submitting = false;
+    state.pinComments.replyingToId = '';
+    state.pinComments.replyRootId = '';
+    state.pinComments.replyTargetName = '';
+    state.pinComments.replyDraft = '';
+    state.pinComments.replySubmitting = false;
+    state.pinComments.editingId = '';
+    state.pinComments.editDraft = '';
+    state.pinComments.editSubmitting = false;
+    state.pinComments.likingId = '';
+    state.pinComments.pinningId = '';
+    state.pinComments.deletingId = '';
+    state.pinComments.expandedThreads = new Set();
+    if (dom.txtModalCommentInput) {
+      dom.txtModalCommentInput.value = '';
+      dom.txtModalCommentInput.rows = 1;
+    }
+    if (dom.commentPerspectiveTabs) {
+      dom.commentPerspectiveTabs.querySelectorAll('.comment-perspective-btn').forEach(btn => {
+        btn.classList.toggle('active', (btn.getAttribute('data-comment-perspective') || '') === '');
+      });
+    }
+    syncPinCommentComposerAuthUI();
+  }
+
+  function buildCommentItemElement(item, { isReply = false } = {}) {
+    const row = document.createElement('article');
+    row.className = `pin-comment-item${isReply ? ' is-reply' : ''}`;
+    row.setAttribute('data-comment-id', String(item.id));
+
+    const avatar = document.createElement('div');
+    avatar.className = `pin-comment-avatar${item.isAdminAuthor ? ' is-admin' : ''}`;
+    avatar.setAttribute('aria-hidden', 'true');
+    avatar.textContent = String(item.authorInitials || 'SM').slice(0, 2);
+
+    const content = document.createElement('div');
+    content.className = 'pin-comment-content';
+
+    if (!isReply && item.isPinned) {
+      const pinLabel = document.createElement('div');
+      pinLabel.className = 'comment-pinned-label';
+      pinLabel.appendChild(createCommentSvgIcon('icon-pin-tack', 12, 12));
+      const pinTxt = document.createElement('span');
+      pinTxt.textContent = 'Pinned by Yashraj Frames';
+      pinLabel.appendChild(pinTxt);
+      content.appendChild(pinLabel);
+    }
+
+    const metaLine = document.createElement('div');
+    metaLine.className = 'pin-comment-meta-line';
+
+    const authorEl = document.createElement('span');
+    authorEl.className = 'pin-comment-author';
+    authorEl.textContent = item.authorName || 'Studio Member';
+    metaLine.appendChild(authorEl);
+
+    const appendSep = () => {
+      const sep = document.createElement('span');
+      sep.className = 'pin-comment-sep';
+      sep.setAttribute('aria-hidden', 'true');
+      sep.textContent = '·';
+      metaLine.appendChild(sep);
+    };
+
+    if (item.isAdminAuthor) {
+      appendSep();
+      const roleEl = document.createElement('span');
+      roleEl.className = 'pin-comment-role';
+      roleEl.textContent = 'Studio Admin';
+      metaLine.appendChild(roleEl);
+    }
+
+    if (!isReply && item.perspective) {
+      appendSep();
+      const perspEl = document.createElement('span');
+      perspEl.className = 'pin-comment-perspective';
+      perspEl.textContent = item.perspective;
+      metaLine.appendChild(perspEl);
+    }
+
+    appendSep();
+    const timeEl = document.createElement('span');
+    timeEl.textContent = formatCommentTimestamp(item.createdAt);
+    metaLine.appendChild(timeEl);
+
+    if (item.editedAt) {
+      appendSep();
+      const editedEl = document.createElement('span');
+      editedEl.className = 'pin-comment-edited';
+      editedEl.textContent = '(edited)';
+      metaLine.appendChild(editedEl);
+    }
+
+    content.appendChild(metaLine);
+
+    if (state.pinComments.editingId === item.id) {
+      const editForm = document.createElement('div');
+      editForm.className = 'inline-edit-form';
+
+      const editInput = document.createElement('textarea');
+      editInput.className = 'inline-edit-textarea';
+      editInput.maxLength = 500;
+      editInput.rows = 2;
+      editInput.value = state.pinComments.editDraft;
+      editInput.setAttribute('data-edit-input', String(item.id));
+      editInput.setAttribute('aria-label', 'Edit comment');
+
+      const footer = document.createElement('div');
+      footer.className = 'inline-reply-footer';
+
+      const cancelEditBtn = document.createElement('button');
+      cancelEditBtn.type = 'button';
+      cancelEditBtn.className = 'btn-comment-cancel';
+      cancelEditBtn.setAttribute('data-cancel-edit', String(item.id));
+      cancelEditBtn.textContent = 'Cancel';
+
+      const saveEditBtn = document.createElement('button');
+      saveEditBtn.type = 'button';
+      saveEditBtn.className = 'btn-comment-submit';
+      saveEditBtn.setAttribute('data-save-edit', String(item.id));
+      saveEditBtn.disabled = state.pinComments.editSubmitting || !state.pinComments.editDraft.trim();
+      saveEditBtn.textContent = state.pinComments.editSubmitting ? 'Saving...' : 'Save';
+
+      footer.appendChild(cancelEditBtn);
+      footer.appendChild(saveEditBtn);
+      editForm.appendChild(editInput);
+      editForm.appendChild(footer);
+      content.appendChild(editForm);
+    } else {
+      const bodyEl = document.createElement('p');
+      bodyEl.className = 'pin-comment-body';
+      bodyEl.textContent = item.body || '';
+      content.appendChild(bodyEl);
+    }
+
+    // YouTube + Pinterest action row (Like, Creator Heart, Reply, Pin, Edit, Delete)
+    const actionsBar = document.createElement('div');
+    actionsBar.className = 'comment-actions-bar';
+
+    const likeBtn = document.createElement('button');
+    likeBtn.type = 'button';
+    likeBtn.className = `comment-action-icon-btn${item.isLiked ? ' is-liked' : ''}`;
+    likeBtn.setAttribute('data-like-comment', String(item.id));
+    likeBtn.disabled = state.pinComments.likingId === item.id;
+    likeBtn.setAttribute('aria-pressed', item.isLiked ? 'true' : 'false');
+    likeBtn.appendChild(createCommentSvgIcon('icon-heart', 14, 14));
+    const likeCountSpan = document.createElement('span');
+    likeCountSpan.textContent = item.likeCount > 0 ? String(item.likeCount) : 'Like';
+    likeBtn.appendChild(likeCountSpan);
+    actionsBar.appendChild(likeBtn);
+
+    if (item.isAdminHearted) {
+      const creatorHeart = document.createElement('span');
+      creatorHeart.className = 'comment-creator-heart';
+      creatorHeart.title = 'Hearted by Yashraj Frames';
+      const dot = document.createElement('span');
+      dot.className = 'comment-creator-heart-dot';
+      dot.textContent = '♥';
+      const label = document.createElement('span');
+      label.textContent = 'Yashraj Frames';
+      creatorHeart.appendChild(dot);
+      creatorHeart.appendChild(label);
+      actionsBar.appendChild(creatorHeart);
+    }
+
+    const replyBtn = document.createElement('button');
+    replyBtn.type = 'button';
+    replyBtn.className = 'comment-action-text-btn';
+    replyBtn.setAttribute('data-reply-comment', String(item.id));
+    replyBtn.setAttribute('data-reply-author', String(item.authorName || 'Member'));
+    replyBtn.setAttribute('data-reply-root', String(item.parentId || item.id));
+    replyBtn.textContent = 'Reply';
+    actionsBar.appendChild(replyBtn);
+
+    if (item.canPin) {
+      const pinBtn = document.createElement('button');
+      pinBtn.type = 'button';
+      pinBtn.className = `comment-action-text-btn${item.isPinned ? ' is-active' : ''}`;
+      pinBtn.setAttribute('data-pin-comment', String(item.id));
+      pinBtn.disabled = state.pinComments.pinningId === item.id;
+      pinBtn.textContent = state.pinComments.pinningId === item.id
+        ? 'Updating...'
+        : (item.isPinned ? 'Unpin' : 'Pin');
+      actionsBar.appendChild(pinBtn);
+    }
+
+    if (item.canEdit && state.pinComments.editingId !== item.id) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'comment-action-text-btn';
+      editBtn.setAttribute('data-edit-comment', String(item.id));
+      editBtn.textContent = 'Edit';
+      actionsBar.appendChild(editBtn);
+    }
+
+    if (item.canDelete) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'comment-action-text-btn is-danger';
+      delBtn.setAttribute('data-delete-comment', String(item.id));
+      delBtn.disabled = state.pinComments.deletingId === item.id;
+      delBtn.textContent = state.pinComments.deletingId === item.id ? 'Removing...' : 'Delete';
+      actionsBar.appendChild(delBtn);
+    }
+
+    content.appendChild(actionsBar);
+
+    if (state.pinComments.replyingToId === item.id) {
+      const replyBox = document.createElement('div');
+      replyBox.className = 'inline-reply-composer';
+
+      const replyInput = document.createElement('textarea');
+      replyInput.className = 'inline-reply-textarea';
+      replyInput.maxLength = 500;
+      replyInput.rows = 2;
+      replyInput.placeholder = `Reply to ${item.authorName || 'member'}...`;
+      replyInput.value = state.pinComments.replyDraft;
+      replyInput.setAttribute('data-reply-input', String(item.id));
+      replyInput.setAttribute('aria-label', `Reply to ${item.authorName || 'member'}`);
+
+      const replyFooter = document.createElement('div');
+      replyFooter.className = 'inline-reply-footer';
+
+      const cancelReplyBtn = document.createElement('button');
+      cancelReplyBtn.type = 'button';
+      cancelReplyBtn.className = 'btn-comment-cancel';
+      cancelReplyBtn.setAttribute('data-cancel-reply', String(item.id));
+      cancelReplyBtn.textContent = 'Cancel';
+
+      const submitReplyBtn = document.createElement('button');
+      submitReplyBtn.type = 'button';
+      submitReplyBtn.className = 'btn-comment-submit';
+      submitReplyBtn.setAttribute('data-submit-reply', String(item.id));
+      submitReplyBtn.disabled = state.pinComments.replySubmitting || !state.pinComments.replyDraft.trim();
+      submitReplyBtn.textContent = state.pinComments.replySubmitting ? 'Replying...' : 'Reply';
+
+      replyFooter.appendChild(cancelReplyBtn);
+      replyFooter.appendChild(submitReplyBtn);
+      replyBox.appendChild(replyInput);
+      replyBox.appendChild(replyFooter);
+      content.appendChild(replyBox);
+    }
+
+    row.appendChild(avatar);
+    row.appendChild(content);
+    return row;
+  }
+
+  function renderPinComments() {
+    if (!dom.modalCommentsList) return;
+    const items = Array.isArray(state.pinComments.items) ? state.pinComments.items : [];
+    const totalCount = items.length;
+
+    if (dom.lblModalCommentsCount) {
+      dom.lblModalCommentsCount.textContent = String(totalCount);
+    }
+    if (dom.lblModalTopCommentCount) {
+      dom.lblModalTopCommentCount.textContent = String(totalCount);
+    }
+    if (dom.commentSortTabs) {
+      dom.commentSortTabs.querySelectorAll('.comment-sort-btn').forEach(btn => {
+        btn.classList.toggle('active', (btn.getAttribute('data-comment-sort') || 'top') === state.pinComments.sort);
+      });
+    }
+
+    if (dom.modalCommentError) {
+      if (state.pinComments.error) {
+        dom.modalCommentError.textContent = state.pinComments.error;
+        dom.modalCommentError.style.display = 'block';
+      } else {
+        dom.modalCommentError.textContent = '';
+        dom.modalCommentError.style.display = 'none';
+      }
+    }
+
+    dom.modalCommentsList.innerHTML = '';
+
+    if (state.pinComments.loading && items.length === 0) {
+      const loadingEl = document.createElement('div');
+      loadingEl.className = 'modal-comments-loading';
+      loadingEl.textContent = 'Loading comments...';
+      dom.modalCommentsList.appendChild(loadingEl);
+      return;
+    }
+
+    if (items.length === 0) {
+      const emptyEl = document.createElement('div');
+      emptyEl.className = 'modal-comments-empty';
+      emptyEl.textContent = 'No comments yet. Be the first to share what you think!';
+      dom.modalCommentsList.appendChild(emptyEl);
+      return;
+    }
+
+    const topLevel = [];
+    const repliesByParent = new Map();
+    items.forEach((item) => {
+      if (item.parentId) {
+        if (!repliesByParent.has(item.parentId)) repliesByParent.set(item.parentId, []);
+        repliesByParent.get(item.parentId).push(item);
+      } else {
+        topLevel.push(item);
+      }
+    });
+
+    topLevel.forEach((parentItem) => {
+      const thread = document.createElement('div');
+      thread.className = 'pin-comment-thread';
+
+      thread.appendChild(buildCommentItemElement(parentItem, { isReply: false }));
+
+      const childReplies = repliesByParent.get(parentItem.id) || [];
+      if (childReplies.length > 0) {
+        const repliesBlock = document.createElement('div');
+        repliesBlock.className = 'comment-replies-block';
+
+        const isExpanded = state.pinComments.expandedThreads.has(parentItem.id);
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'comment-replies-toggle';
+        toggleBtn.setAttribute('data-toggle-replies', String(parentItem.id));
+        toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+        const replyWord = childReplies.length === 1 ? 'reply' : 'replies';
+        toggleBtn.textContent = isExpanded
+          ? `▴ Hide ${childReplies.length} ${replyWord}`
+          : `▾ ${childReplies.length} ${replyWord}`;
+        repliesBlock.appendChild(toggleBtn);
+
+        if (isExpanded) {
+          const repliesThread = document.createElement('div');
+          repliesThread.className = 'comment-replies-thread';
+          childReplies.forEach((replyItem) => {
+            repliesThread.appendChild(buildCommentItemElement(replyItem, { isReply: true }));
+          });
+          repliesBlock.appendChild(repliesThread);
+        }
+
+        thread.appendChild(repliesBlock);
+      }
+
+      dom.modalCommentsList.appendChild(thread);
+    });
+  }
+
+  async function loadPinComments(pinId) {
+    const cleanId = String(pinId ?? '').trim();
+    if (!cleanId || typeof cloudSync === 'undefined') return;
+    state.pinComments.pinId = cleanId;
+    state.pinComments.loading = true;
+    state.pinComments.error = '';
+    if (state.pinComments.items.length === 0 || state.pinComments.items[0]?.pinId !== cleanId) {
+      state.pinComments.items = [];
+    }
+    renderPinComments();
+
+    const res = await cloudSync.fetchPinComments(cleanId, { sort: state.pinComments.sort });
+    if (!state.activeModalPin || String(state.activeModalPin.id) !== cleanId) return;
+
+    state.pinComments.loading = false;
+    if (!res.ok) {
+      state.pinComments.error = res.error || 'Could not load comments right now.';
+      renderPinComments();
+      return;
+    }
+    state.pinComments.items = res.comments || [];
+    renderPinComments();
+  }
+
+  async function submitPinComment() {
+    if (!state.activeModalPin || state.pinComments.submitting) return;
+    if (typeof cloudSync === 'undefined' || !cloudSync.user) {
+      closePinModal();
+      void openClerkAuthModal('signIn');
+      return;
+    }
+    const cleanPinId = String(state.activeModalPin.id);
+    const bodyText = (dom.txtModalCommentInput?.value || '').trim();
+    if (!bodyText) return;
+
+    state.pinComments.submitting = true;
+    state.pinComments.error = '';
+    syncPinCommentComposerAuthUI();
+
+    const res = await cloudSync.postPinComment({
+      pinId: cleanPinId,
+      body: bodyText,
+      perspective: state.pinComments.perspective || '',
+      sort: state.pinComments.sort
+    });
+
+    state.pinComments.submitting = false;
+    if (!res.ok) {
+      state.pinComments.error = res.error || 'Could not post comment.';
+      syncPinCommentComposerAuthUI();
+      renderPinComments();
+      return;
+    }
+
+    if (dom.txtModalCommentInput) {
+      dom.txtModalCommentInput.value = '';
+      dom.txtModalCommentInput.rows = 1;
+    }
+    state.pinComments.composerOpen = false;
+    state.pinComments.perspective = '';
+    if (dom.commentPerspectiveTabs) {
+      dom.commentPerspectiveTabs.querySelectorAll('.comment-perspective-btn').forEach(btn => {
+        btn.classList.toggle('active', (btn.getAttribute('data-comment-perspective') || '') === '');
+      });
+    }
+    if (state.activeModalPin && String(state.activeModalPin.id) === cleanPinId) {
+      state.pinComments.items = Array.isArray(res.comments) ? res.comments : state.pinComments.items;
+    }
+    syncPinCommentComposerAuthUI();
+    renderPinComments();
+    showToast('Comment posted');
+  }
+
+  async function submitPinCommentReply() {
+    if (!state.activeModalPin || !state.pinComments.replyingToId || state.pinComments.replySubmitting) return;
+    if (typeof cloudSync === 'undefined' || !cloudSync.user) {
+      closePinModal();
+      void openClerkAuthModal('signIn');
+      return;
+    }
+    const cleanPinId = String(state.activeModalPin.id);
+    const parentId = state.pinComments.replyingToId;
+    const rootId = state.pinComments.replyRootId || parentId;
+    const bodyText = String(state.pinComments.replyDraft || '').trim();
+    if (!bodyText) return;
+
+    state.pinComments.replySubmitting = true;
+    state.pinComments.error = '';
+    renderPinComments();
+
+    const res = await cloudSync.postPinComment({
+      pinId: cleanPinId,
+      body: bodyText,
+      parentId,
+      sort: state.pinComments.sort
+    });
+
+    state.pinComments.replySubmitting = false;
+    if (!res.ok) {
+      state.pinComments.error = res.error || 'Could not post reply.';
+      renderPinComments();
+      return;
+    }
+
+    state.pinComments.replyingToId = '';
+    state.pinComments.replyRootId = '';
+    state.pinComments.replyTargetName = '';
+    state.pinComments.replyDraft = '';
+    state.pinComments.expandedThreads.add(rootId);
+    if (state.activeModalPin && String(state.activeModalPin.id) === cleanPinId && Array.isArray(res.comments)) {
+      state.pinComments.items = res.comments;
+    }
+    renderPinComments();
+    showToast('Reply added');
+  }
+
+  async function handleSaveEditComment(commentId) {
+    if (!state.activeModalPin || !commentId || state.pinComments.editSubmitting) return;
+    const cleanPinId = String(state.activeModalPin.id);
+    const nextBody = String(state.pinComments.editDraft || '').trim();
+    if (!nextBody) return;
+
+    state.pinComments.editSubmitting = true;
+    state.pinComments.error = '';
+    renderPinComments();
+
+    const res = await cloudSync.editPinComment({
+      pinId: cleanPinId,
+      commentId: String(commentId),
+      body: nextBody,
+      sort: state.pinComments.sort
+    });
+
+    state.pinComments.editSubmitting = false;
+    if (!res.ok) {
+      state.pinComments.error = res.error || 'Could not update comment.';
+      renderPinComments();
+      return;
+    }
+
+    state.pinComments.editingId = '';
+    state.pinComments.editDraft = '';
+    if (state.activeModalPin && String(state.activeModalPin.id) === cleanPinId && Array.isArray(res.comments)) {
+      state.pinComments.items = res.comments;
+    }
+    renderPinComments();
+    showToast('Comment updated');
+  }
+
+  async function handleToggleLikeComment(commentId) {
+    if (!state.activeModalPin || !commentId || state.pinComments.likingId) return;
+    if (typeof cloudSync === 'undefined' || !cloudSync.user) {
+      closePinModal();
+      void openClerkAuthModal('signIn');
+      return;
+    }
+    const cleanPinId = String(state.activeModalPin.id);
+    state.pinComments.likingId = String(commentId);
+    state.pinComments.error = '';
+
+    const res = await cloudSync.toggleLikePinComment({
+      pinId: cleanPinId,
+      commentId: String(commentId),
+      sort: state.pinComments.sort
+    });
+
+    state.pinComments.likingId = '';
+    if (!res.ok) {
+      state.pinComments.error = res.error || 'Could not update like.';
+      renderPinComments();
+      return;
+    }
+
+    if (state.activeModalPin && String(state.activeModalPin.id) === cleanPinId && Array.isArray(res.comments)) {
+      state.pinComments.items = res.comments;
+    }
+    renderPinComments();
+  }
+
+  async function handleTogglePinComment(commentId) {
+    if (!state.activeModalPin || !commentId || state.pinComments.pinningId || !isAdminUser()) return;
+    const cleanPinId = String(state.activeModalPin.id);
+    state.pinComments.pinningId = String(commentId);
+    state.pinComments.error = '';
+    renderPinComments();
+
+    const res = await cloudSync.togglePinComment({
+      pinId: cleanPinId,
+      commentId: String(commentId),
+      sort: state.pinComments.sort
+    });
+
+    state.pinComments.pinningId = '';
+    if (!res.ok) {
+      state.pinComments.error = res.error || 'Could not pin comment.';
+      renderPinComments();
+      return;
+    }
+
+    if (state.activeModalPin && String(state.activeModalPin.id) === cleanPinId && Array.isArray(res.comments)) {
+      state.pinComments.items = res.comments;
+    }
+    renderPinComments();
+    showToast('Pinned comment updated');
+  }
+
+  async function handleDeletePinComment(commentId) {
+    if (!state.activeModalPin || !commentId || state.pinComments.deletingId) return;
+    const cleanPinId = String(state.activeModalPin.id);
+    state.pinComments.deletingId = String(commentId);
+    state.pinComments.error = '';
+    renderPinComments();
+
+    const res = await cloudSync.deletePinComment({
+      pinId: cleanPinId,
+      commentId: String(commentId),
+      sort: state.pinComments.sort
+    });
+
+    state.pinComments.deletingId = '';
+    if (!res.ok) {
+      state.pinComments.error = res.error || 'Could not delete comment.';
+      renderPinComments();
+      return;
+    }
+
+    if (state.activeModalPin && String(state.activeModalPin.id) === cleanPinId) {
+      state.pinComments.items = Array.isArray(res.comments)
+        ? res.comments
+        : state.pinComments.items.filter(c => c.id !== commentId && c.parentId !== commentId);
+    }
+    renderPinComments();
+    showToast('Comment removed');
   }
 
   const RELATED_CATEGORY_CLUSTERS = {
@@ -7947,6 +8644,230 @@ Looking forward to welcoming you! Thank you.`);
     dom.pinDetailModal.addEventListener('click', (e) => {
       if (e.target === dom.pinDetailModal) closePinModal();
     });
+
+    if (dom.btnModalJumpComments) {
+      dom.btnModalJumpComments.addEventListener('click', () => {
+        if (dom.modalCommentsSection) {
+          dom.modalCommentsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        if (typeof cloudSync !== 'undefined' && cloudSync.user && dom.txtModalCommentInput) {
+          state.pinComments.composerOpen = true;
+          syncPinCommentComposerAuthUI();
+          setTimeout(() => dom.txtModalCommentInput?.focus(), 220);
+        }
+      });
+    }
+    if (dom.commentSortTabs) {
+      dom.commentSortTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-comment-sort]');
+        if (!btn) return;
+        const nextSort = (btn.getAttribute('data-comment-sort') || 'top') === 'newest' ? 'newest' : 'top';
+        if (nextSort === state.pinComments.sort) return;
+        state.pinComments.sort = nextSort;
+        if (state.activeModalPin) {
+          void loadPinComments(state.activeModalPin.id);
+        }
+      });
+    }
+    if (dom.btnModalCommentSignIn) {
+      dom.btnModalCommentSignIn.addEventListener('click', () => {
+        closePinModal();
+        void openClerkAuthModal('signIn');
+      });
+    }
+    if (dom.commentPerspectiveTabs) {
+      dom.commentPerspectiveTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-comment-perspective]');
+        if (!btn) return;
+        const nextVal = btn.getAttribute('data-comment-perspective') || '';
+        state.pinComments.perspective = nextVal;
+        dom.commentPerspectiveTabs.querySelectorAll('.comment-perspective-btn').forEach(b => {
+          b.classList.toggle('active', b === btn);
+        });
+      });
+    }
+    if (dom.txtModalCommentInput) {
+      dom.txtModalCommentInput.addEventListener('focus', () => {
+        if (!state.pinComments.composerOpen) {
+          state.pinComments.composerOpen = true;
+          if (dom.txtModalCommentInput.rows < 2) dom.txtModalCommentInput.rows = 2;
+          syncPinCommentComposerAuthUI();
+        }
+      });
+      dom.txtModalCommentInput.addEventListener('input', () => {
+        syncPinCommentComposerAuthUI();
+      });
+      dom.txtModalCommentInput.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          void submitPinComment();
+        }
+      });
+    }
+    if (dom.btnModalCommentCancel) {
+      dom.btnModalCommentCancel.addEventListener('click', () => {
+        state.pinComments.composerOpen = false;
+        state.pinComments.perspective = '';
+        if (dom.txtModalCommentInput) {
+          dom.txtModalCommentInput.value = '';
+          dom.txtModalCommentInput.rows = 1;
+        }
+        if (dom.commentPerspectiveTabs) {
+          dom.commentPerspectiveTabs.querySelectorAll('.comment-perspective-btn').forEach(btn => {
+            btn.classList.toggle('active', (btn.getAttribute('data-comment-perspective') || '') === '');
+          });
+        }
+        syncPinCommentComposerAuthUI();
+      });
+    }
+    if (dom.modalCommentForm) {
+      dom.modalCommentForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        void submitPinComment();
+      });
+    }
+    if (dom.modalCommentsList) {
+      dom.modalCommentsList.addEventListener('input', (e) => {
+        const replyInput = e.target.closest('[data-reply-input]');
+        if (replyInput) {
+          state.pinComments.replyDraft = replyInput.value;
+          const itemContainer = replyInput.closest('.inline-reply-composer');
+          const submitBtn = itemContainer?.querySelector('[data-submit-reply]');
+          if (submitBtn) {
+            submitBtn.disabled = state.pinComments.replySubmitting || !replyInput.value.trim();
+          }
+          return;
+        }
+        const editInput = e.target.closest('[data-edit-input]');
+        if (editInput) {
+          state.pinComments.editDraft = editInput.value;
+          const itemContainer = editInput.closest('.inline-edit-form');
+          const saveBtn = itemContainer?.querySelector('[data-save-edit]');
+          if (saveBtn) {
+            saveBtn.disabled = state.pinComments.editSubmitting || !editInput.value.trim();
+          }
+        }
+      });
+
+      dom.modalCommentsList.addEventListener('keydown', (e) => {
+        if (!(e.ctrlKey || e.metaKey) || e.key !== 'Enter') return;
+        const replyInput = e.target.closest('[data-reply-input]');
+        if (replyInput) {
+          e.preventDefault();
+          void submitPinCommentReply();
+          return;
+        }
+        const editInput = e.target.closest('[data-edit-input]');
+        if (editInput) {
+          e.preventDefault();
+          const cid = editInput.getAttribute('data-edit-input');
+          if (cid) void handleSaveEditComment(cid);
+        }
+      });
+
+      dom.modalCommentsList.addEventListener('click', (e) => {
+        const likeBtn = e.target.closest('[data-like-comment]');
+        if (likeBtn) {
+          const cid = likeBtn.getAttribute('data-like-comment');
+          if (cid) void handleToggleLikeComment(cid);
+          return;
+        }
+        const replyBtn = e.target.closest('[data-reply-comment]');
+        if (replyBtn) {
+          if (typeof cloudSync === 'undefined' || !cloudSync.user) {
+            closePinModal();
+            void openClerkAuthModal('signIn');
+            return;
+          }
+          const cid = replyBtn.getAttribute('data-reply-comment') || '';
+          const author = replyBtn.getAttribute('data-reply-author') || '';
+          const rootId = replyBtn.getAttribute('data-reply-root') || cid;
+          const isChildReply = rootId && rootId !== cid;
+          state.pinComments.editingId = '';
+          state.pinComments.editDraft = '';
+          state.pinComments.replyingToId = cid;
+          state.pinComments.replyRootId = rootId;
+          state.pinComments.replyTargetName = author;
+          state.pinComments.replyDraft = (isChildReply && author) ? `@${author} ` : '';
+          renderPinComments();
+          const replyEl = dom.modalCommentsList.querySelector(`[data-reply-input="${CSS.escape(cid)}"]`);
+          if (replyEl) {
+            replyEl.focus();
+            replyEl.setSelectionRange(replyEl.value.length, replyEl.value.length);
+          }
+          return;
+        }
+        const cancelReplyBtn = e.target.closest('[data-cancel-reply]');
+        if (cancelReplyBtn) {
+          state.pinComments.replyingToId = '';
+          state.pinComments.replyRootId = '';
+          state.pinComments.replyTargetName = '';
+          state.pinComments.replyDraft = '';
+          renderPinComments();
+          return;
+        }
+        const submitReplyBtn = e.target.closest('[data-submit-reply]');
+        if (submitReplyBtn) {
+          void submitPinCommentReply();
+          return;
+        }
+        const toggleRepliesBtn = e.target.closest('[data-toggle-replies]');
+        if (toggleRepliesBtn) {
+          const rootId = toggleRepliesBtn.getAttribute('data-toggle-replies');
+          if (rootId) {
+            if (state.pinComments.expandedThreads.has(rootId)) {
+              state.pinComments.expandedThreads.delete(rootId);
+            } else {
+              state.pinComments.expandedThreads.add(rootId);
+            }
+            renderPinComments();
+          }
+          return;
+        }
+        const pinBtn = e.target.closest('[data-pin-comment]');
+        if (pinBtn) {
+          const cid = pinBtn.getAttribute('data-pin-comment');
+          if (cid) void handleTogglePinComment(cid);
+          return;
+        }
+        const editBtn = e.target.closest('[data-edit-comment]');
+        if (editBtn) {
+          const cid = editBtn.getAttribute('data-edit-comment');
+          const found = state.pinComments.items.find(c => c.id === cid);
+          if (found) {
+            state.pinComments.replyingToId = '';
+            state.pinComments.replyDraft = '';
+            state.pinComments.editingId = cid;
+            state.pinComments.editDraft = found.body || '';
+            renderPinComments();
+            const editEl = dom.modalCommentsList.querySelector(`[data-edit-input="${CSS.escape(cid)}"]`);
+            if (editEl) {
+              editEl.focus();
+              editEl.setSelectionRange(editEl.value.length, editEl.value.length);
+            }
+          }
+          return;
+        }
+        const cancelEditBtn = e.target.closest('[data-cancel-edit]');
+        if (cancelEditBtn) {
+          state.pinComments.editingId = '';
+          state.pinComments.editDraft = '';
+          renderPinComments();
+          return;
+        }
+        const saveEditBtn = e.target.closest('[data-save-edit]');
+        if (saveEditBtn) {
+          const cid = saveEditBtn.getAttribute('data-save-edit');
+          if (cid) void handleSaveEditComment(cid);
+          return;
+        }
+        const delBtn = e.target.closest('[data-delete-comment]');
+        if (delBtn) {
+          const cid = delBtn.getAttribute('data-delete-comment');
+          if (cid) void handleDeletePinComment(cid);
+        }
+      });
+    }
 
     dom.modalPinImgWrapper.addEventListener('click', toggleModalZoom);
     dom.btnModalZoom.addEventListener('click', (e) => {

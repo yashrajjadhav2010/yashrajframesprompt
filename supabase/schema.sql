@@ -143,6 +143,36 @@ create table if not exists public.studio_admins (
   created_at timestamptz not null default now()
 );
 
+-- 7. PIN COMMENTS & COMMUNITY PERSPECTIVES
+create table if not exists public.pin_comments (
+  id text primary key,
+  pin_id text not null,
+  parent_id text not null default '',
+  user_id text not null default (auth.jwt()->>'sub'),
+  author_name text not null,
+  author_initials text not null default 'SM',
+  is_admin_author boolean not null default false,
+  perspective text not null default '',
+  body text not null,
+  liked_by text[] not null default '{}',
+  is_pinned boolean not null default false,
+  admin_hearted boolean not null default false,
+  edited_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+alter table public.pin_comments add column if not exists parent_id text not null default '';
+alter table public.pin_comments add column if not exists liked_by text[] not null default '{}';
+alter table public.pin_comments add column if not exists is_pinned boolean not null default false;
+alter table public.pin_comments add column if not exists admin_hearted boolean not null default false;
+alter table public.pin_comments add column if not exists edited_at timestamptz;
+
+create index if not exists idx_pin_comments_pin_created
+  on public.pin_comments (pin_id, created_at desc);
+
+create index if not exists idx_pin_comments_parent
+  on public.pin_comments (pin_id, parent_id, created_at asc);
+
 -- ============================================================================
 -- ADMIN HELPER FUNCTION (yashrajart1999@gmail.com)
 -- ============================================================================
@@ -297,6 +327,7 @@ alter table public.user_subscriptions enable row level security;
 alter table public.user_preferences enable row level security;
 alter table public.prompt_activity_logs enable row level security;
 alter table public.studio_admins enable row level security;
+alter table public.pin_comments enable row level security;
 
 -- Studio Styles Policies
 drop policy if exists "Users read own studio styles" on public.studio_styles;
@@ -381,6 +412,32 @@ create policy "Admins read allowlist"
   to authenticated
   using ((auth.jwt()->>'sub') = user_id or public.is_studio_admin());
 
+-- Pin Comments Policies (Public read, authenticated insert own, owner/admin delete)
+drop policy if exists "Public read pin comments" on public.pin_comments;
+create policy "Public read pin comments"
+  on public.pin_comments for select
+  to anon, authenticated
+  using (true);
+
+drop policy if exists "Authenticated insert own pin comments" on public.pin_comments;
+create policy "Authenticated insert own pin comments"
+  on public.pin_comments for insert
+  to authenticated
+  with check ((auth.jwt()->>'sub') = user_id);
+
+drop policy if exists "Owner or admin update pin comments" on public.pin_comments;
+create policy "Owner or admin update pin comments"
+  on public.pin_comments for update
+  to authenticated
+  using ((auth.jwt()->>'sub') = user_id or public.is_studio_admin())
+  with check ((auth.jwt()->>'sub') = user_id or public.is_studio_admin());
+
+drop policy if exists "Owner or admin delete pin comments" on public.pin_comments;
+create policy "Owner or admin delete pin comments"
+  on public.pin_comments for delete
+  to authenticated
+  using ((auth.jwt()->>'sub') = user_id or public.is_studio_admin());
+
 -- ============================================================================
 -- ENABLE SUPABASE REALTIME FOR CROSS-DEVICE LIVE SYNC
 -- ============================================================================
@@ -389,6 +446,7 @@ alter table public.shop_orders replica identity full;
 alter table public.user_subscriptions replica identity full;
 alter table public.user_preferences replica identity full;
 alter table public.prompt_activity_logs replica identity full;
+alter table public.pin_comments replica identity full;
 
 do $$
 begin
@@ -425,5 +483,12 @@ begin
     where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'prompt_activity_logs'
   ) then
     alter publication supabase_realtime add table public.prompt_activity_logs;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'pin_comments'
+  ) then
+    alter publication supabase_realtime add table public.pin_comments;
   end if;
 end $$;

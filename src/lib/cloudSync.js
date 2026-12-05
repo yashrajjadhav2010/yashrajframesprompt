@@ -1094,6 +1094,168 @@ export class StudioCloudSync {
     };
   }
 
+  async fetchPinComments(pinId, { sort = 'top' } = {}) {
+    const cleanId = String(pinId ?? '').trim();
+    const cleanSort = String(sort || '').toLowerCase() === 'newest' ? 'newest' : 'top';
+    if (!cleanId) return { ok: false, comments: [], totalCount: 0, error: 'Missing pin ID' };
+    try {
+      const headers = {};
+      if (this.user) {
+        const token = await this.getSessionJwt();
+        if (token) headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch(`/api/pin-comments?pinId=${encodeURIComponent(cleanId)}&sort=${encodeURIComponent(cleanSort)}`, {
+        method: 'GET',
+        cache: 'no-store',
+        headers
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        return {
+          ok: false,
+          comments: [],
+          totalCount: 0,
+          error: data?.error || 'Could not load comments'
+        };
+      }
+      return {
+        ok: true,
+        sort: data.sort || cleanSort,
+        comments: Array.isArray(data.comments) ? data.comments : [],
+        totalCount: Number(data.totalCount) || 0
+      };
+    } catch (err) {
+      console.warn('fetchPinComments failed:', err);
+      return { ok: false, comments: [], totalCount: 0, error: 'Network error loading comments' };
+    }
+  }
+
+  async postPinComment({ pinId, body, perspective = '', parentId = '', sort = 'top' } = {}) {
+    if (!this.user) {
+      return { ok: false, requiresAuth: true, error: 'Please sign in to post a comment.' };
+    }
+    const cleanSort = String(sort || '').toLowerCase() === 'newest' ? 'newest' : 'top';
+    const res = await this.apiFetch('/api/pin-comments', {
+      method: 'POST',
+      body: {
+        pinId: String(pinId ?? '').trim(),
+        body: String(body ?? ''),
+        perspective: String(perspective ?? ''),
+        parentId: String(parentId ?? '').trim(),
+        sort: cleanSort
+      }
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.data?.error || 'Could not post comment' };
+    }
+    return {
+      ok: true,
+      comment: res.data?.comment || null,
+      comments: Array.isArray(res.data?.comments) ? res.data.comments : [],
+      totalCount: Number(res.data?.totalCount) || 0
+    };
+  }
+
+  async editPinComment({ pinId, commentId, body, sort = 'top' } = {}) {
+    if (!this.user) {
+      return { ok: false, requiresAuth: true, error: 'Please sign in first.' };
+    }
+    const cleanSort = String(sort || '').toLowerCase() === 'newest' ? 'newest' : 'top';
+    const res = await this.apiFetch('/api/pin-comments', {
+      method: 'PATCH',
+      body: {
+        pinId: String(pinId ?? '').trim(),
+        commentId: String(commentId ?? '').trim(),
+        action: 'edit',
+        body: String(body ?? ''),
+        sort: cleanSort
+      }
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.data?.error || 'Could not update comment' };
+    }
+    return {
+      ok: true,
+      updatedId: res.data?.updatedId || String(commentId),
+      comments: Array.isArray(res.data?.comments) ? res.data.comments : [],
+      totalCount: Number(res.data?.totalCount) || 0
+    };
+  }
+
+  async toggleLikePinComment({ pinId, commentId, sort = 'top' } = {}) {
+    if (!this.user) {
+      return { ok: false, requiresAuth: true, error: 'Please sign in to like comments.' };
+    }
+    const cleanSort = String(sort || '').toLowerCase() === 'newest' ? 'newest' : 'top';
+    const res = await this.apiFetch('/api/pin-comments', {
+      method: 'PATCH',
+      body: {
+        pinId: String(pinId ?? '').trim(),
+        commentId: String(commentId ?? '').trim(),
+        action: 'toggle_like',
+        sort: cleanSort
+      }
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.data?.error || 'Could not update like' };
+    }
+    return {
+      ok: true,
+      updatedId: res.data?.updatedId || String(commentId),
+      comments: Array.isArray(res.data?.comments) ? res.data.comments : [],
+      totalCount: Number(res.data?.totalCount) || 0
+    };
+  }
+
+  async togglePinComment({ pinId, commentId, sort = 'top' } = {}) {
+    if (!this.user) {
+      return { ok: false, requiresAuth: true, error: 'Please sign in first.' };
+    }
+    const cleanSort = String(sort || '').toLowerCase() === 'newest' ? 'newest' : 'top';
+    const res = await this.apiFetch('/api/pin-comments', {
+      method: 'PATCH',
+      body: {
+        pinId: String(pinId ?? '').trim(),
+        commentId: String(commentId ?? '').trim(),
+        action: 'toggle_pin',
+        sort: cleanSort
+      }
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.data?.error || 'Could not pin comment' };
+    }
+    return {
+      ok: true,
+      updatedId: res.data?.updatedId || String(commentId),
+      comments: Array.isArray(res.data?.comments) ? res.data.comments : [],
+      totalCount: Number(res.data?.totalCount) || 0
+    };
+  }
+
+  async deletePinComment({ pinId, commentId, sort = 'top' } = {}) {
+    if (!this.user) {
+      return { ok: false, requiresAuth: true, error: 'Please sign in first.' };
+    }
+    const cleanSort = String(sort || '').toLowerCase() === 'newest' ? 'newest' : 'top';
+    const res = await this.apiFetch('/api/pin-comments', {
+      method: 'DELETE',
+      body: {
+        pinId: String(pinId ?? '').trim(),
+        commentId: String(commentId ?? '').trim(),
+        sort: cleanSort
+      }
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.data?.error || 'Could not delete comment' };
+    }
+    return {
+      ok: true,
+      deletedId: res.data?.deletedId || String(commentId),
+      comments: Array.isArray(res.data?.comments) ? res.data.comments : [],
+      totalCount: Number(res.data?.totalCount) || 0
+    };
+  }
+
   async fetchSharedStyleById(styleId) {
     const cleanId = String(styleId || '').trim();
     if (!cleanId) return null;

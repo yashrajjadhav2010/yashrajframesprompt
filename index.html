@@ -89,6 +89,13 @@
         <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
         <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
       </symbol>
+      <symbol id="icon-comment" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+      </symbol>
+      <symbol id="icon-pin-tack" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 17v5"/>
+        <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
+      </symbol>
       <symbol id="icon-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
       </symbol>
@@ -1112,6 +1119,10 @@
               <button type="button" class="modal-action-btn-circle" id="btnModalFav" title="Save to Favorites">
                 <svg style="width: 19px; height: 19px;"><use href="#icon-heart"></use></svg>
               </button>
+              <button type="button" class="modal-comment-jump-btn" id="btnModalJumpComments" title="Jump to comments">
+                <svg style="width: 17px; height: 17px;"><use href="#icon-comment"></use></svg>
+                <span id="lblModalTopCommentCount">0</span>
+              </button>
               <button type="button" class="modal-action-btn-circle" id="btnModalShare" title="Share Pin" aria-expanded="false" aria-controls="pinSharePopover">
                 <svg style="width: 19px; height: 19px;"><use href="#icon-share"></use></svg>
               </button>
@@ -1364,6 +1375,64 @@
               </button>
             </div>
           </div>
+
+          <!-- YouTube + Pinterest Comments & Community Threads -->
+          <section class="modal-comments-section" id="modalCommentsSection" aria-labelledby="lblModalCommentsHeading">
+            <div class="modal-comments-header">
+              <div class="modal-comments-title-group">
+                <h3 class="modal-comments-heading" id="lblModalCommentsHeading">Comments</h3>
+                <span class="modal-comments-count" id="lblModalCommentsCount">0</span>
+              </div>
+              <div class="comment-sort-tabs" id="commentSortTabs" role="group" aria-label="Sort comments">
+                <button type="button" class="comment-sort-btn active" data-comment-sort="top">Top</button>
+                <button type="button" class="comment-sort-btn" data-comment-sort="newest">Newest</button>
+              </div>
+            </div>
+
+            <div class="modal-comment-signin-prompt" id="modalCommentSignInPrompt">
+              <div class="yt-composer-avatar" aria-hidden="true">SM</div>
+              <button type="button" class="yt-signin-composer-trigger" id="btnModalCommentSignIn">
+                <span class="yt-signin-placeholder">Add a comment...</span>
+                <span class="yt-signin-action">Sign in</span>
+              </button>
+            </div>
+
+            <form class="yt-comment-composer" id="modalCommentForm" style="display: none;" novalidate>
+              <div class="yt-composer-avatar" id="lblModalCommentUserAvatar" aria-hidden="true">SM</div>
+              <div class="yt-composer-field-wrap">
+                <textarea
+                  id="txtModalCommentInput"
+                  class="yt-comment-textarea"
+                  rows="1"
+                  maxlength="500"
+                  placeholder="Add a comment..."
+                  aria-label="Add a comment on this pin"
+                ></textarea>
+                <div class="yt-composer-expanded" id="modalCommentActionsRow">
+                  <div class="comment-perspective-tabs" id="commentPerspectiveTabs" role="group" aria-label="Optional tag">
+                    <button type="button" class="comment-perspective-btn active" data-comment-perspective="">Comment</button>
+                    <button type="button" class="comment-perspective-btn" data-comment-perspective="Creative Idea">Creative Idea</button>
+                    <button type="button" class="comment-perspective-btn" data-comment-perspective="Lighting Tip">Lighting Tip</button>
+                    <button type="button" class="comment-perspective-btn" data-comment-perspective="Framing Note">Framing Note</button>
+                    <button type="button" class="comment-perspective-btn" data-comment-perspective="Client Feedback">Client Feedback</button>
+                  </div>
+                  <div class="modal-comment-form-footer">
+                    <span class="modal-comment-char-count" id="lblModalCommentChars">0 / 500</span>
+                    <div class="yt-composer-btns">
+                      <button type="button" class="btn-comment-cancel" id="btnModalCommentCancel">Cancel</button>
+                      <button type="submit" class="btn-comment-submit" id="btnModalCommentSubmit" disabled>Comment</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </form>
+
+            <div class="modal-comment-error" id="modalCommentError" role="alert" style="display: none;"></div>
+
+            <div class="modal-comments-list" id="modalCommentsList">
+              <div class="modal-comments-empty">No comments yet. Be the first to share what you think!</div>
+            </div>
+          </section>
 
           <!-- More Like This Hint -->
           <div class="modal-verified-footer-row">

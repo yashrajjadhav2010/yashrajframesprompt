@@ -321,6 +321,550 @@ async function readPaymentReceiptImage(requestId) {
   return await readReceiptFromSupabaseStorage(safeId);
 }
 
+const COMMENTS_STORAGE_BUCKET = 'pin-comments';
+let commentsBucketEnsured = false;
+const VALID_COMMENT_PERSPECTIVES = new Set([
+  '',
+  'Creative Idea',
+  'Lighting Tip',
+  'Framing Note',
+  'Client Feedback'
+]);
+const commentRateLimitByUser = new Map();
+
+function sanitizePinCommentId(rawPinId) {
+  const clean = String(rawPinId ?? '').trim();
+  return /^[a-zA-Z0-9_-]{1,64}$/.test(clean) ? clean : '';
+}
+
+function sanitizeCommentRecordId(rawId) {
+  const clean = String(rawId ?? '').trim();
+  return /^[a-zA-Z0-9_-]{6,64}$/.test(clean) ? clean : '';
+}
+
+function sanitizeCommentPerspective(raw) {
+  const clean = String(raw ?? '').trim();
+  return VALID_COMMENT_PERSPECTIVES.has(clean) ? clean : '';
+}
+
+function sanitizeCommentBody(raw) {
+  const clean = String(raw ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (!clean) return '';
+  return clean.slice(0, 500);
+}
+
+function computeAuthorInitials(name) {
+  const parts = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'SM';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function getCommentsStorageDir() {
+  const candidates = [
+    path.join(process.cwd(), '.yashraj_comments'),
+    '/tmp/yashraj_comments'
+  ];
+  for (const dir of candidates) {
+    try {
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      return path.resolve(dir);
+    } catch {
+      // Try next dir
+    }
+  }
+  return path.resolve('/tmp');
+}
+
+function resolveCommentsDiskFile(baseDir, safePinId) {
+  const resolvedBase = path.resolve(baseDir);
+  const target = path.resolve(resolvedBase, `pin_${safePinId}.json`);
+  if (!target.startsWith(resolvedBase + path.sep)) {
+    throw new Error('Invalid comments file path');
+  }
+  return target;
+}
+
+async function ensureSupabaseCommentsBucket(cfg) {
+  if (commentsBucketEnsured || !cfg.supabaseUrl || !cfg.supabaseSecretKey) return commentsBucketEnsured;
+  try {
+    const res = await fetch(`${cfg.supabaseUrl}/storage/v1/bucket`, {
+      method: 'POST',
+      headers: {
+        apikey: cfg.supabaseSecretKey,
+        Authorization: `Bearer ${cfg.supabaseSecretKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        id: COMMENTS_STORAGE_BUCKET,
+        name: COMMENTS_STORAGE_BUCKET,
+        public: false,
+        file_size_limit: 524288
+      })
+    });
+    if (res.ok || res.status === 409) {
+      commentsBucketEnsured = true;
+    }
+  } catch {
+    // Fallback to disk still works
+  }
+  return commentsBucketEnsured;
+}
+
+function isMissingCommentsTableError(errMsg, status) {
+  const msg = String(errMsg || '').toLowerCase();
+  return (
+    status === 404 ||
+    msg.includes('pin_comments') ||
+    msg.includes('does not exist') ||
+    msg.includes('schema cache') ||
+    msg.includes('pgrst204') ||
+    msg.includes('42703') ||
+    msg.includes('column')
+  );
+}
+
+function normalizeCommentSortMode(raw) {
+  return String(raw ?? '').trim().toLowerCase() === 'newest' ? 'newest' : 'top';
+}
+
+function normalizeLikedByList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  for (const val of raw) {
+    const clean = String(val ?? '').trim();
+    if (clean && clean.length <= 128 && !seen.has(clean)) {
+      seen.add(clean);
+    }
+    if (seen.size >= 1000) break;
+  }
+  return Array.from(seen);
+}
+
+function normalizeStoredComment(row) {
+  if (!row || typeof row !== 'object') return null;
+  const id = sanitizeCommentRecordId(row.id);
+  const pinId = sanitizePinCommentId(row.pin_id ?? row.pinId);
+  const body = sanitizeCommentBody(row.body);
+  if (!id || !pinId || !body) return null;
+  const parentId = sanitizeCommentRecordId(row.parent_id ?? row.parentId);
+  const authorName = String(row.author_name ?? row.authorName ?? 'Studio Member')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, 60) || 'Studio Member';
+  const rawEditedAt = row.edited_at ?? row.editedAt;
+  return {
+    id,
+    pinId,
+    parentId,
+    userId: String(row.user_id ?? row.userId ?? '').trim(),
+    authorName,
+    authorInitials: String(row.author_initials ?? row.authorInitials ?? computeAuthorInitials(authorName)).slice(0, 3) || 'SM',
+    isAdminAuthor: Boolean(row.is_admin_author ?? row.isAdminAuthor),
+    perspective: parentId ? '' : sanitizeCommentPerspective(row.perspective),
+    body,
+    likedBy: normalizeLikedByList(row.liked_by ?? row.likedBy),
+    isPinned: !parentId && Boolean(row.is_pinned ?? row.isPinned),
+    adminHearted: Boolean(row.admin_hearted ?? row.adminHearted),
+    editedAt: (typeof rawEditedAt === 'string' && rawEditedAt.trim()) ? rawEditedAt.trim() : null,
+    createdAt: typeof (row.created_at ?? row.createdAt) === 'string'
+      ? (row.created_at ?? row.createdAt)
+      : new Date().toISOString()
+  };
+}
+
+function sortCommentsForDisplay(records, sortMode = 'top') {
+  const mode = normalizeCommentSortMode(sortMode);
+  const list = Array.isArray(records) ? [...records] : [];
+  const replyCountMap = new Map();
+  for (const item of list) {
+    if (item.parentId) {
+      replyCountMap.set(item.parentId, (replyCountMap.get(item.parentId) || 0) + 1);
+    }
+  }
+  const topLevel = list.filter(item => !item.parentId);
+  const replies = list.filter(item => Boolean(item.parentId));
+
+  topLevel.sort((a, b) => {
+    if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+    if (mode === 'top') {
+      const likeDiff = (b.likedBy?.length || 0) - (a.likedBy?.length || 0);
+      if (likeDiff !== 0) return likeDiff;
+      const replyDiff = (replyCountMap.get(b.id) || 0) - (replyCountMap.get(a.id) || 0);
+      if (replyDiff !== 0) return replyDiff;
+      if (Boolean(a.adminHearted) !== Boolean(b.adminHearted)) {
+        return a.adminHearted ? -1 : 1;
+      }
+    }
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  });
+
+  replies.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  return [...topLevel, ...replies];
+}
+
+function formatCommentForClient(record, viewerUserId = '', isViewerAdmin = false) {
+  const likedBy = Array.isArray(record.likedBy) ? record.likedBy : [];
+  const isOwner = Boolean(viewerUserId && record.userId && record.userId === viewerUserId);
+  return {
+    id: record.id,
+    pinId: record.pinId,
+    parentId: record.parentId || '',
+    authorName: record.authorName,
+    authorInitials: record.authorInitials,
+    isAdminAuthor: Boolean(record.isAdminAuthor),
+    perspective: record.perspective || '',
+    body: record.body,
+    likeCount: likedBy.length,
+    isLiked: Boolean(viewerUserId && likedBy.includes(viewerUserId)),
+    isAdminHearted: Boolean(record.adminHearted),
+    isPinned: Boolean(record.isPinned && !record.parentId),
+    editedAt: record.editedAt || null,
+    createdAt: record.createdAt,
+    isOwner,
+    canEdit: isOwner,
+    canDelete: Boolean(isViewerAdmin || isOwner),
+    canPin: Boolean(isViewerAdmin && !record.parentId)
+  };
+}
+
+async function readCommentsFromBucketOrDisk(safePinId) {
+  const cfg = getEnvConfig();
+  if (cfg.supabaseUrl && cfg.supabaseSecretKey) {
+    try {
+      const res = await fetch(
+        `${cfg.supabaseUrl}/storage/v1/object/${COMMENTS_STORAGE_BUCKET}/pin_${encodeURIComponent(safePinId)}.json`,
+        {
+          headers: {
+            apikey: cfg.supabaseSecretKey,
+            Authorization: `Bearer ${cfg.supabaseSecretKey}`
+          }
+        }
+      );
+      if (res.ok) {
+        const parsed = await res.json();
+        if (Array.isArray(parsed)) {
+          return parsed.map(normalizeStoredComment).filter(Boolean);
+        }
+      }
+    } catch {
+      // Fall through to disk cache
+    }
+  }
+
+  try {
+    const dir = getCommentsStorageDir();
+    const filePath = resolveCommentsDiskFile(dir, safePinId);
+    if (fs.existsSync(filePath)) {
+      const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (Array.isArray(raw)) {
+        return raw.map(normalizeStoredComment).filter(Boolean);
+      }
+    }
+  } catch {
+    // Ignore disk read error
+  }
+  return [];
+}
+
+async function writeCommentsToBucketAndDisk(safePinId, commentsList) {
+  const trimmed = commentsList.slice(0, 300);
+  try {
+    const dir = getCommentsStorageDir();
+    const filePath = resolveCommentsDiskFile(dir, safePinId);
+    fs.writeFileSync(filePath, JSON.stringify(trimmed));
+  } catch (err) {
+    console.warn('[Yashraj Studio API] Could not cache comments to disk:', err?.message || err);
+  }
+
+  const cfg = getEnvConfig();
+  if (cfg.supabaseUrl && cfg.supabaseSecretKey) {
+    try {
+      await ensureSupabaseCommentsBucket(cfg);
+      await fetch(
+        `${cfg.supabaseUrl}/storage/v1/object/${COMMENTS_STORAGE_BUCKET}/pin_${encodeURIComponent(safePinId)}.json`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: cfg.supabaseSecretKey,
+            Authorization: `Bearer ${cfg.supabaseSecretKey}`,
+            'x-upsert': 'true',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(trimmed)
+        }
+      );
+    } catch {
+      // Disk copy already persisted
+    }
+  }
+}
+
+async function loadPinComments(safePinId, sortMode = 'top') {
+  const cfg = getEnvConfig();
+  if (cfg.supabaseUrl && cfg.supabaseSecretKey) {
+    const dbRes = await supaRest(
+      `pin_comments?pin_id=eq.${encodeURIComponent(safePinId)}&select=id,pin_id,parent_id,user_id,author_name,author_initials,is_admin_author,perspective,body,liked_by,is_pinned,admin_hearted,edited_at,created_at&order=created_at.desc&limit=200`
+    );
+    if (dbRes.ok && Array.isArray(dbRes.data)) {
+      const normalized = dbRes.data.map(normalizeStoredComment).filter(Boolean);
+      return sortCommentsForDisplay(normalized, sortMode);
+    }
+    if (dbRes.error && !isMissingCommentsTableError(dbRes.error, dbRes.status)) {
+      console.warn('[Yashraj Studio API] pin_comments DB read fallback:', dbRes.error);
+    }
+  }
+  const stored = await readCommentsFromBucketOrDisk(safePinId);
+  return sortCommentsForDisplay(stored, sortMode);
+}
+
+async function createPinComment(record, sortMode = 'top') {
+  const cfg = getEnvConfig();
+  let savedInDb = false;
+  if (cfg.supabaseUrl && cfg.supabaseSecretKey) {
+    const dbRes = await supaRest('pin_comments', {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: {
+        id: record.id,
+        pin_id: record.pinId,
+        parent_id: record.parentId || '',
+        user_id: record.userId,
+        author_name: record.authorName,
+        author_initials: record.authorInitials,
+        is_admin_author: Boolean(record.isAdminAuthor),
+        perspective: record.perspective || '',
+        body: record.body,
+        liked_by: Array.isArray(record.likedBy) ? record.likedBy : [],
+        is_pinned: Boolean(record.isPinned),
+        admin_hearted: Boolean(record.adminHearted),
+        edited_at: record.editedAt || null,
+        created_at: record.createdAt
+      }
+    });
+    if (dbRes.ok) {
+      savedInDb = true;
+    } else if (dbRes.error && !isMissingCommentsTableError(dbRes.error, dbRes.status)) {
+      console.warn('[Yashraj Studio API] pin_comments DB insert fallback:', dbRes.error);
+    }
+  }
+
+  if (!savedInDb) {
+    const existing = await readCommentsFromBucketOrDisk(record.pinId);
+    const updated = [record, ...existing.filter(item => item.id !== record.id)];
+    await writeCommentsToBucketAndDisk(record.pinId, updated);
+    return sortCommentsForDisplay(updated, sortMode);
+  }
+
+  return await loadPinComments(record.pinId, sortMode);
+}
+
+async function mutatePinComment({ safePinId, commentId, action, bodyText = '', authUserId, isAdmin, sortMode = 'top' }) {
+  const cfg = getEnvConfig();
+  let useDb = Boolean(cfg.supabaseUrl && cfg.supabaseSecretKey);
+
+  if (useDb) {
+    const dbRes = await supaRest(
+      `pin_comments?pin_id=eq.${encodeURIComponent(safePinId)}&select=id,pin_id,parent_id,user_id,author_name,author_initials,is_admin_author,perspective,body,liked_by,is_pinned,admin_hearted,edited_at,created_at&limit=200`
+    );
+    if (dbRes.ok && Array.isArray(dbRes.data)) {
+      const list = dbRes.data.map(normalizeStoredComment).filter(Boolean);
+      const target = list.find(item => item.id === commentId);
+      if (!target) {
+        return { ok: false, status: 404, error: 'Comment not found' };
+      }
+
+      if (action === 'edit') {
+        if (target.userId !== authUserId) {
+          return { ok: false, status: 403, error: 'You can only edit your own comments' };
+        }
+        const cleanBody = sanitizeCommentBody(bodyText);
+        if (!cleanBody) {
+          return { ok: false, status: 400, error: 'Comment text cannot be empty' };
+        }
+        const editedAt = new Date().toISOString();
+        const patchRes = await supaRest(
+          `pin_comments?id=eq.${encodeURIComponent(commentId)}&pin_id=eq.${encodeURIComponent(safePinId)}`,
+          { method: 'PATCH', body: { body: cleanBody, edited_at: editedAt } }
+        );
+        if (!patchRes.ok) {
+          if (isMissingCommentsTableError(patchRes.error, patchRes.status)) {
+            useDb = false;
+          } else {
+            return { ok: false, status: 500, error: patchRes.error || 'Failed to update comment' };
+          }
+        } else {
+          const comments = await loadPinComments(safePinId, sortMode);
+          return { ok: true, status: 200, comments, updatedId: commentId };
+        }
+      } else if (action === 'toggle_like') {
+        const likedSet = new Set(Array.isArray(target.likedBy) ? target.likedBy : []);
+        const nextLiked = !likedSet.has(authUserId);
+        if (nextLiked) likedSet.add(authUserId);
+        else likedSet.delete(authUserId);
+        const nextLikedBy = Array.from(likedSet);
+        const nextAdminHearted = isAdmin ? nextLiked : Boolean(target.adminHearted);
+        const patchRes = await supaRest(
+          `pin_comments?id=eq.${encodeURIComponent(commentId)}&pin_id=eq.${encodeURIComponent(safePinId)}`,
+          {
+            method: 'PATCH',
+            body: {
+              liked_by: nextLikedBy,
+              admin_hearted: nextAdminHearted
+            }
+          }
+        );
+        if (!patchRes.ok) {
+          if (isMissingCommentsTableError(patchRes.error, patchRes.status)) {
+            useDb = false;
+          } else {
+            return { ok: false, status: 500, error: patchRes.error || 'Failed to update comment like' };
+          }
+        } else {
+          const comments = await loadPinComments(safePinId, sortMode);
+          return { ok: true, status: 200, comments, updatedId: commentId };
+        }
+      } else if (action === 'toggle_pin') {
+        if (!isAdmin) {
+          return { ok: false, status: 403, error: 'Only Studio Admin can pin comments' };
+        }
+        if (target.parentId) {
+          return { ok: false, status: 400, error: 'Only top-level comments can be pinned' };
+        }
+        const nextPinned = !target.isPinned;
+        // Unpin any currently pinned comment on this pin first
+        const unpinRes = await supaRest(
+          `pin_comments?pin_id=eq.${encodeURIComponent(safePinId)}&is_pinned=eq.true`,
+          { method: 'PATCH', body: { is_pinned: false } }
+        );
+        if (!unpinRes.ok && isMissingCommentsTableError(unpinRes.error, unpinRes.status)) {
+          useDb = false;
+        } else {
+          if (nextPinned) {
+            const pinRes = await supaRest(
+              `pin_comments?id=eq.${encodeURIComponent(commentId)}&pin_id=eq.${encodeURIComponent(safePinId)}`,
+              { method: 'PATCH', body: { is_pinned: true } }
+            );
+            if (!pinRes.ok) {
+              return { ok: false, status: 500, error: pinRes.error || 'Failed to pin comment' };
+            }
+          }
+          const comments = await loadPinComments(safePinId, sortMode);
+          return { ok: true, status: 200, comments, updatedId: commentId };
+        }
+      } else {
+        return { ok: false, status: 400, error: 'Unsupported comment action' };
+      }
+    } else if (dbRes.error && !isMissingCommentsTableError(dbRes.error, dbRes.status)) {
+      console.warn('[Yashraj Studio API] pin_comments DB mutate fallback:', dbRes.error);
+    }
+  }
+
+  // Bucket + disk fallback
+  const existing = await readCommentsFromBucketOrDisk(safePinId);
+  const idx = existing.findIndex(item => item.id === commentId);
+  if (idx === -1) {
+    return { ok: false, status: 404, error: 'Comment not found' };
+  }
+  const target = existing[idx];
+  const updatedList = existing.map(item => ({ ...item }));
+
+  if (action === 'edit') {
+    if (target.userId !== authUserId) {
+      return { ok: false, status: 403, error: 'You can only edit your own comments' };
+    }
+    const cleanBody = sanitizeCommentBody(bodyText);
+    if (!cleanBody) {
+      return { ok: false, status: 400, error: 'Comment text cannot be empty' };
+    }
+    updatedList[idx].body = cleanBody;
+    updatedList[idx].editedAt = new Date().toISOString();
+  } else if (action === 'toggle_like') {
+    const likedSet = new Set(Array.isArray(target.likedBy) ? target.likedBy : []);
+    const nextLiked = !likedSet.has(authUserId);
+    if (nextLiked) likedSet.add(authUserId);
+    else likedSet.delete(authUserId);
+    updatedList[idx].likedBy = Array.from(likedSet);
+    if (isAdmin) {
+      updatedList[idx].adminHearted = nextLiked;
+    }
+  } else if (action === 'toggle_pin') {
+    if (!isAdmin) {
+      return { ok: false, status: 403, error: 'Only Studio Admin can pin comments' };
+    }
+    if (target.parentId) {
+      return { ok: false, status: 400, error: 'Only top-level comments can be pinned' };
+    }
+    const nextPinned = !target.isPinned;
+    for (const entry of updatedList) {
+      entry.isPinned = entry.id === commentId ? nextPinned : false;
+    }
+  } else {
+    return { ok: false, status: 400, error: 'Unsupported comment action' };
+  }
+
+  await writeCommentsToBucketAndDisk(safePinId, updatedList);
+  return {
+    ok: true,
+    status: 200,
+    comments: sortCommentsForDisplay(updatedList, sortMode),
+    updatedId: commentId
+  };
+}
+
+async function removePinComment(safePinId, commentId, authUserId, isAdmin, sortMode = 'top') {
+  const cfg = getEnvConfig();
+  if (cfg.supabaseUrl && cfg.supabaseSecretKey) {
+    const fetchOne = await supaRest(
+      `pin_comments?id=eq.${encodeURIComponent(commentId)}&pin_id=eq.${encodeURIComponent(safePinId)}&select=id,user_id,parent_id`
+    );
+    if (fetchOne.ok && Array.isArray(fetchOne.data)) {
+      const target = fetchOne.data[0];
+      if (!target) {
+        return { ok: false, status: 404, error: 'Comment not found' };
+      }
+      if (!isAdmin && target.user_id !== authUserId) {
+        return { ok: false, status: 403, error: 'You can only delete your own comments' };
+      }
+      // Also remove child replies when deleting a top-level comment
+      if (!target.parent_id) {
+        await supaRest(
+          `pin_comments?parent_id=eq.${encodeURIComponent(commentId)}&pin_id=eq.${encodeURIComponent(safePinId)}`,
+          { method: 'DELETE' }
+        );
+      }
+      const delRes = await supaRest(
+        `pin_comments?id=eq.${encodeURIComponent(commentId)}&pin_id=eq.${encodeURIComponent(safePinId)}`,
+        { method: 'DELETE' }
+      );
+      if (!delRes.ok) {
+        return { ok: false, status: 500, error: delRes.error || 'Failed to delete comment' };
+      }
+      const nextList = await loadPinComments(safePinId, sortMode);
+      return { ok: true, status: 200, comments: nextList };
+    }
+  }
+
+  const existing = await readCommentsFromBucketOrDisk(safePinId);
+  const target = existing.find(item => item.id === commentId);
+  if (!target) {
+    return { ok: false, status: 404, error: 'Comment not found' };
+  }
+  if (!isAdmin && target.userId !== authUserId) {
+    return { ok: false, status: 403, error: 'You can only delete your own comments' };
+  }
+  const remaining = existing.filter(item => item.id !== commentId && item.parentId !== commentId);
+  await writeCommentsToBucketAndDisk(safePinId, remaining);
+  return { ok: true, status: 200, comments: sortCommentsForDisplay(remaining, sortMode) };
+}
+
 let cachedEnv = null;
 let cachedJwks = { fetchedAt: 0, keys: [] };
 let cachedAdminDir = { fetchedAt: 0, ids: null, pinBadges: {}, upiConfig: null };
@@ -1044,6 +1588,40 @@ export async function handleStudioApiRequest(req, res) {
       payeeName: resolved.payeeName,
       configured: resolved.configured,
       updatedAt: resolved.updatedAt
+    }, { 'Cache-Control': 'no-store' });
+    return true;
+  }
+
+  // Public read of community comments & perspectives on any pin
+  // Optional Bearer token determines per-comment ownership & like flags without exposing user IDs/emails.
+  if (pathname === '/api/pin-comments' && method === 'GET') {
+    const parsedUrl = new URL(rawUrl, 'http://localhost');
+    const safePinId = sanitizePinCommentId(parsedUrl.searchParams.get('pinId'));
+    const sortMode = normalizeCommentSortMode(parsedUrl.searchParams.get('sort'));
+    if (!safePinId) {
+      sendJson(res, 400, { ok: false, error: 'Valid pinId query parameter is required' });
+      return true;
+    }
+
+    let viewerUserId = '';
+    let isViewerAdmin = false;
+    const authHeader = String(req.headers.authorization || '');
+    if (authHeader.startsWith('Bearer ')) {
+      const maybeAuth = await authenticateRequest(req);
+      if (maybeAuth.ok && maybeAuth.user?.id) {
+        viewerUserId = maybeAuth.user.id;
+        isViewerAdmin = Boolean(maybeAuth.isAdmin);
+      }
+    }
+
+    const items = await loadPinComments(safePinId, sortMode);
+    sendJson(res, 200, {
+      ok: true,
+      pinId: safePinId,
+      sort: sortMode,
+      totalCount: items.length,
+      topLevelCount: items.filter(c => !c.parentId).length,
+      comments: items.map(c => formatCommentForClient(c, viewerUserId, isViewerAdmin))
     }, { 'Cache-Control': 'no-store' });
     return true;
   }
@@ -2248,6 +2826,153 @@ export async function handleStudioApiRequest(req, res) {
       payeeName: resolved.payeeName,
       configured: resolved.configured,
       updatedAt: resolved.updatedAt
+    });
+    return true;
+  }
+
+  // 10. Post a comment or threaded reply on any pin (Authenticated Clerk user)
+  if (pathname === '/api/pin-comments' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const safePinId = sanitizePinCommentId(body.pinId);
+    if (!safePinId) {
+      sendJson(res, 400, { ok: false, error: 'Valid pinId is required' });
+      return true;
+    }
+
+    const commentText = sanitizeCommentBody(body.body);
+    if (!commentText) {
+      sendJson(res, 400, { ok: false, error: 'Please write a comment before posting.' });
+      return true;
+    }
+
+    const sortMode = normalizeCommentSortMode(body.sort);
+    const requestedParentId = body.parentId ? sanitizeCommentRecordId(body.parentId) : '';
+    if (body.parentId && !requestedParentId) {
+      sendJson(res, 400, { ok: false, error: 'Invalid parent comment ID' });
+      return true;
+    }
+
+    let resolvedParentId = '';
+    if (requestedParentId) {
+      const existingComments = await loadPinComments(safePinId, sortMode);
+      const targetParent = existingComments.find(item => item.id === requestedParentId);
+      if (!targetParent) {
+        sendJson(res, 404, { ok: false, error: 'Parent comment no longer exists' });
+        return true;
+      }
+      // Keep 1-level flat YouTube-style reply threading under root comment
+      resolvedParentId = targetParent.parentId ? targetParent.parentId : targetParent.id;
+    }
+
+    const lastPostMs = commentRateLimitByUser.get(auth.user.id) || 0;
+    const nowMs = Date.now();
+    if (nowMs - lastPostMs < 1500) {
+      sendJson(res, 429, { ok: false, error: 'Please wait a moment before posting another comment.' });
+      return true;
+    }
+    commentRateLimitByUser.set(auth.user.id, nowMs);
+
+    const authorName = getClerkDisplayName(auth.user);
+    const newRecord = {
+      id: `cmt_${crypto.randomBytes(8).toString('hex')}`,
+      pinId: safePinId,
+      parentId: resolvedParentId,
+      userId: auth.user.id,
+      authorName,
+      authorInitials: computeAuthorInitials(authorName),
+      isAdminAuthor: Boolean(auth.isAdmin),
+      perspective: resolvedParentId ? '' : sanitizeCommentPerspective(body.perspective),
+      body: commentText,
+      likedBy: [],
+      isPinned: false,
+      adminHearted: false,
+      editedAt: null,
+      createdAt: new Date().toISOString()
+    };
+
+    const updatedList = await createPinComment(newRecord, sortMode);
+    sendJson(res, 201, {
+      ok: true,
+      pinId: safePinId,
+      sort: sortMode,
+      comment: formatCommentForClient(newRecord, auth.user.id, Boolean(auth.isAdmin)),
+      totalCount: updatedList.length,
+      topLevelCount: updatedList.filter(c => !c.parentId).length,
+      comments: updatedList.map(c => formatCommentForClient(c, auth.user.id, Boolean(auth.isAdmin)))
+    });
+    return true;
+  }
+
+  // 11. Like/Heart, Inline Edit, or Admin Pin/Unpin a comment (Authenticated Clerk user)
+  if (pathname === '/api/pin-comments' && method === 'PATCH') {
+    const body = await readJsonBody(req);
+    const safePinId = sanitizePinCommentId(body.pinId);
+    const commentId = sanitizeCommentRecordId(body.commentId);
+    const action = String(body.action ?? '').trim().toLowerCase();
+    const sortMode = normalizeCommentSortMode(body.sort);
+
+    if (!safePinId || !commentId) {
+      sendJson(res, 400, { ok: false, error: 'Valid pinId and commentId are required' });
+      return true;
+    }
+    if (!['edit', 'toggle_like', 'toggle_pin'].includes(action)) {
+      sendJson(res, 400, { ok: false, error: 'Unsupported comment action' });
+      return true;
+    }
+
+    const result = await mutatePinComment({
+      safePinId,
+      commentId,
+      action,
+      bodyText: body.body,
+      authUserId: auth.user.id,
+      isAdmin: Boolean(auth.isAdmin),
+      sortMode
+    });
+
+    if (!result.ok) {
+      sendJson(res, result.status || 500, { ok: false, error: result.error || 'Failed to update comment' });
+      return true;
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      pinId: safePinId,
+      sort: sortMode,
+      updatedId: result.updatedId || commentId,
+      totalCount: result.comments.length,
+      topLevelCount: result.comments.filter(c => !c.parentId).length,
+      comments: result.comments.map(c => formatCommentForClient(c, auth.user.id, Boolean(auth.isAdmin)))
+    });
+    return true;
+  }
+
+  // 12. Delete own comment/reply (or any comment/reply as Studio Admin)
+  if (pathname === '/api/pin-comments' && method === 'DELETE') {
+    const parsedUrl = new URL(rawUrl, 'http://localhost');
+    const body = await readJsonBody(req);
+    const safePinId = sanitizePinCommentId(body.pinId || parsedUrl.searchParams.get('pinId'));
+    const commentId = sanitizeCommentRecordId(body.commentId || parsedUrl.searchParams.get('commentId'));
+    const sortMode = normalizeCommentSortMode(body.sort || parsedUrl.searchParams.get('sort'));
+    if (!safePinId || !commentId) {
+      sendJson(res, 400, { ok: false, error: 'Valid pinId and commentId are required' });
+      return true;
+    }
+
+    const result = await removePinComment(safePinId, commentId, auth.user.id, Boolean(auth.isAdmin), sortMode);
+    if (!result.ok) {
+      sendJson(res, result.status || 500, { ok: false, error: result.error || 'Failed to delete comment' });
+      return true;
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      pinId: safePinId,
+      sort: sortMode,
+      deletedId: commentId,
+      totalCount: result.comments.length,
+      topLevelCount: result.comments.filter(c => !c.parentId).length,
+      comments: result.comments.map(c => formatCommentForClient(c, auth.user.id, Boolean(auth.isAdmin)))
     });
     return true;
   }
