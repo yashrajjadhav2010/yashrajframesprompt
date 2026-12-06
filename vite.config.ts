@@ -1,14 +1,94 @@
 import tailwindcss from '@tailwindcss/vite';
+import {build as esbuildBundle} from 'esbuild';
 import path from 'path';
 import {defineConfig} from 'vite';
-import {VitePWA} from 'vite-plugin-pwa';
+import {VitePWA, type ManifestOptions} from 'vite-plugin-pwa';
 import {handleStudioApiRequest} from './server/studioApi.mjs';
 
-function studioApiPlugin() {
+const PWA_MANIFEST: Partial<ManifestOptions> = {
+  id: '/',
+  name: 'YASHRAJ FRAMES – AI STUDIO',
+  short_name: 'Yashraj AI',
+  description: 'AI photo-editing prompt library, wall framing studio, and cloud workspace for Yashraj Frames.',
+  theme_color: '#0B0C0E',
+  background_color: '#0B0C0E',
+  display: 'standalone',
+  start_url: '/',
+  scope: '/',
+  icons: [
+    {
+      src: '/pwa-192x192.png',
+      sizes: '192x192',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: '/pwa-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: '/pwa-maskable-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'maskable',
+    },
+  ],
+};
+
+function studioApiPlugin(hmrDisabled: boolean) {
+  let cachedDevSwCode: string | null = null;
+
   return {
     name: 'yashraj-studio-api',
+    transformIndexHtml(html: string) {
+      if (hmrDisabled && !html.includes('manifest.webmanifest')) {
+        return html.replace(
+          '</head>',
+          '    <link rel="manifest" href="/manifest.webmanifest" />\n  </head>'
+        );
+      }
+      return html;
+    },
     configureServer(server: {middlewares: {use: (fn: (req: any, res: any, next: () => void) => void) => void}}) {
       server.middlewares.use(async (req, res, next) => {
+        const reqPath = (req.url || '').split('?')[0];
+
+        if (hmrDisabled && reqPath === '/manifest.webmanifest') {
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(JSON.stringify(PWA_MANIFEST, null, 2));
+          return;
+        }
+
+        if (hmrDisabled && reqPath === '/sw.js') {
+          try {
+            if (!cachedDevSwCode) {
+              const result = await esbuildBundle({
+                entryPoints: [path.resolve(import.meta.dirname || '.', 'src/sw.js')],
+                bundle: true,
+                write: false,
+                format: 'iife',
+                platform: 'browser',
+                define: {
+                  'self.__WB_MANIFEST': '[]',
+                  'process.env.NODE_ENV': '"development"',
+                },
+              });
+              cachedDevSwCode = result.outputFiles?.[0]?.text || '';
+            }
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-store');
+            res.end(cachedDevSwCode);
+            return;
+          } catch (err) {
+            console.error('Dev SW bundle error:', err);
+          }
+        }
+
         if (req.url && req.url.startsWith('/api/')) {
           try {
             const handled = await handleStudioApiRequest(req, res);
@@ -37,54 +117,27 @@ export default defineConfig(() => {
     delete process.env.VITE_SUPABASE_ANON_KEY;
   }
 
+  const hmrDisabled = process.env.DISABLE_HMR === 'true';
+
   return {
     envPrefix: ['VITE_', 'CLERK_PUBLISHABLE_KEY', 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY'],
     plugins: [
       tailwindcss(),
-      studioApiPlugin(),
+      studioApiPlugin(hmrDisabled),
       VitePWA({
         strategies: 'injectManifest',
         srcDir: 'src',
         filename: 'sw.js',
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
-        manifest: {
-          id: '/',
-          name: 'YASHRAJ FRAMES – AI STUDIO',
-          short_name: 'Yashraj AI',
-          description: 'AI photo-editing prompt library, wall framing studio, and cloud workspace for Yashraj Frames.',
-          theme_color: '#0B0C0E',
-          background_color: '#0B0C0E',
-          display: 'standalone',
-          start_url: '/',
-          scope: '/',
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
+        manifest: PWA_MANIFEST,
         injectManifest: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
         },
         devOptions: {
-          enabled: true,
+          // Disable vite-plugin-pwa dev HMR script when DISABLE_HMR=true so registerDevSW() never calls undefined transport.send()
+          enabled: !hmrDisabled,
           type: 'module',
         },
       }),
@@ -97,9 +150,9 @@ export default defineConfig(() => {
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
+      hmr: !hmrDisabled,
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      watch: hmrDisabled ? null : {},
     },
   };
 });

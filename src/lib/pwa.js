@@ -72,6 +72,53 @@ function urlBase64ToUint8Array(base64String) {
   return outputArray;
 }
 
+function arrayBufferToBase64Url(bufferLike) {
+  if (!bufferLike) return '';
+  const bytes = bufferLike instanceof Uint8Array ? bufferLike : new Uint8Array(bufferLike);
+  if (bytes.length === 0) return '';
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function normalizeToBase64Url(str) {
+  return String(str || '').trim().replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+export function serializePushSubscription(sub) {
+  if (!sub) return null;
+  const json = typeof sub.toJSON === 'function' ? sub.toJSON() : sub;
+  const endpoint = String(sub.endpoint || json?.endpoint || '').trim();
+  if (!endpoint) return null;
+
+  let p256dh = '';
+  let auth = '';
+  if (typeof sub.getKey === 'function') {
+    try {
+      p256dh = arrayBufferToBase64Url(sub.getKey('p256dh'));
+      auth = arrayBufferToBase64Url(sub.getKey('auth'));
+    } catch {
+      // Fallback to toJSON keys below
+    }
+  }
+  if (!p256dh && json?.keys?.p256dh) {
+    p256dh = normalizeToBase64Url(json.keys.p256dh);
+  }
+  if (!auth && json?.keys?.auth) {
+    auth = normalizeToBase64Url(json.keys.auth);
+  }
+
+  return {
+    endpoint,
+    keys: {
+      p256dh,
+      auth
+    }
+  };
+}
+
 export async function getActiveSwRegistration(timeoutMs = 7000) {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
   if (activeSwRegistration && activeSwRegistration.active && activeSwRegistration.pushManager) {
@@ -209,16 +256,37 @@ export async function subscribeToWebPush(vapidPublicKey) {
   }
 
   try {
+    const applicationServerKey = urlBase64ToUint8Array(cleanKey);
+    const expectedKeyUrl = normalizeToBase64Url(cleanKey);
     let sub = await reg.pushManager.getSubscription();
+    if (sub && sub.options?.applicationServerKey) {
+      const existingKeyUrl = arrayBufferToBase64Url(sub.options.applicationServerKey);
+      if (existingKeyUrl && existingKeyUrl !== expectedKeyUrl) {
+        try {
+          await sub.unsubscribe();
+        } catch {
+          // Ignore stale key unsubscribe failure
+        }
+        sub = null;
+      }
+    }
     if (!sub) {
       sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(cleanKey)
+        applicationServerKey
       });
+    }
+    const serialized = serializePushSubscription(sub);
+    if (!serialized || !serialized.keys?.p256dh || !serialized.keys?.auth) {
+      return {
+        ok: false,
+        reason: 'missing_keys',
+        error: 'Browser did not generate encryption keys for push notifications. Try reloading or opening in Chrome/Safari.'
+      };
     }
     return {
       ok: true,
-      subscription: sub.toJSON(),
+      subscription: serialized,
       deviceLabel: detectPushDeviceLabel()
     };
   } catch (err) {
@@ -287,6 +355,21 @@ export function initPwaSupport(options = {}) {
       });
     } catch (err) {
       console.warn('PWA SW setup error:', err);
+    }
+
+    if (import.meta.env?.DEV && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' })
+        .then((registration) => {
+          if (registration) {
+            activeSwRegistration = registration;
+            if (typeof onSwReady === 'function') {
+              onSwReady(registration);
+            }
+          }
+        })
+        .catch((err) => {
+          console.warn('Dev SW registration skipped:', err);
+        });
     }
 
     if ('serviceWorker' in navigator) {

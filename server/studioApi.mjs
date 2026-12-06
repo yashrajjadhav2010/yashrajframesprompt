@@ -1115,10 +1115,16 @@ function isDisallowedPushHostname(rawHost) {
   return false;
 }
 
+function normalizePushKeyBase64Url(rawKey) {
+  const clean = String(rawKey || '').trim();
+  if (!clean || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(clean)) return '';
+  return clean.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
 function validateWebPushSubscription(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const rawEndpoint = String(raw.endpoint || '').trim();
-  if (!rawEndpoint || rawEndpoint.length > 800) return null;
+  if (!rawEndpoint || rawEndpoint.length > 2048) return null;
   let parsed;
   try {
     parsed = new URL(rawEndpoint);
@@ -1130,10 +1136,15 @@ function validateWebPushSubscription(raw) {
   if (isDisallowedPushHostname(parsed.hostname)) return null;
 
   const keys = raw.keys && typeof raw.keys === 'object' ? raw.keys : {};
-  const p256dh = String(keys.p256dh || '').trim();
-  const authKey = String(keys.auth || '').trim();
-  if (!/^[A-Za-z0-9_-]{20,220}={0,2}$/.test(p256dh)) return null;
-  if (!/^[A-Za-z0-9_-]{10,120}={0,2}$/.test(authKey)) return null;
+  const p256dh = normalizePushKeyBase64Url(keys.p256dh);
+  const authKey = normalizePushKeyBase64Url(keys.auth);
+  if (!p256dh || !authKey) return null;
+  try {
+    if (Buffer.from(p256dh, 'base64url').length !== 65) return null;
+    if (Buffer.from(authKey, 'base64url').length < 16) return null;
+  } catch {
+    return null;
+  }
 
   return {
     endpoint: parsed.toString(),

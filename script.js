@@ -28,6 +28,7 @@ import {
   getWebPushPermission,
   detectPushDeviceLabel,
   getExistingPushSubscription,
+  serializePushSubscription,
   subscribeToWebPush,
   unsubscribeFromWebPush,
   showLocalSwNotification
@@ -3948,9 +3949,12 @@ import {
       cloudSync.user &&
       state.push.syncedUserId !== cloudSync.user.id
     ) {
-      const saveRes = await cloudSync.savePushSubscription(existingSub.toJSON(), detectPushDeviceLabel());
-      if (saveRes.ok) {
-        state.push.syncedUserId = cloudSync.user.id;
+      const serialized = serializePushSubscription(existingSub);
+      if (serialized?.keys?.p256dh && serialized?.keys?.auth) {
+        const saveRes = await cloudSync.savePushSubscription(serialized, detectPushDeviceLabel());
+        if (saveRes.ok) {
+          state.push.syncedUserId = cloudSync.user.id;
+        }
       }
     }
   }
