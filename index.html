@@ -2743,6 +2743,134 @@
       </div>
     </div>
 
+    <!-- PRO PLAN UPGRADE POP-UP MODAL (Triggered when getting a prompt without Pro activated) -->
+    <div class="pinterest-modal-backdrop pro-popup-backdrop" id="proPlanPopupModal">
+      <div class="pro-popup-card" role="dialog" aria-modal="true" aria-labelledby="lblProPopupTitle">
+        <button type="button" class="modal-floating-close-btn modal-card-corner-close" id="proPlanPopupCloseBtn" aria-label="Close Pro Plan Pop-up">
+          <svg style="width: 20px; height: 20px;"><use href="#icon-close"></use></svg>
+        </button>
+
+        <div class="pro-popup-header">
+          <div class="pro-popup-context" id="proPopupContextRow">
+            <img id="imgProPopupThumb" class="pro-popup-thumb" src="assets/prompts/01.jpeg" alt="Selected studio style preview" style="display: none;" />
+            <div class="pro-popup-thumb-fallback" id="proPopupThumbFallback" aria-hidden="true">
+              <svg style="width: 22px; height: 22px;"><use href="#icon-crown"></use></svg>
+            </div>
+            <div class="pro-popup-head-copy">
+              <div class="pro-popup-kicker" id="lblProPopupKicker">PRO PLAN REQUIRED · AD-FREE ACCESS</div>
+              <h3 class="pro-popup-title" id="lblProPopupTitle">Activate Pro to Unlock This Prompt</h3>
+              <p class="pro-popup-desc" id="lblProPopupDesc">Pro is not activated on your account yet. Choose any plan below for instant ad-free prompt copying &amp; AI Auto Take.</p>
+            </div>
+          </div>
+
+          <div class="pro-popup-toolbar">
+            <span class="pro-popup-toolbar-label">Select Plan &amp; Billing Validity</span>
+            <div class="plan-duration-tabs" id="proPopupDurationTabs" role="tablist" aria-label="Pro Plan Billing Duration">
+              <button type="button" class="plan-duration-btn active" data-billing-duration="1m" role="tab" aria-selected="true">1 Month</button>
+              <button type="button" class="plan-duration-btn" data-billing-duration="3m" role="tab" aria-selected="false">3 Months</button>
+              <button type="button" class="plan-duration-btn" data-billing-duration="9m" role="tab" aria-selected="false">9 Months</button>
+              <button type="button" class="plan-duration-btn" data-billing-duration="1y" role="tab" aria-selected="false">1 Year</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="subscription-tiers-grid subscription-tiers-grid-4 pro-popup-grid" id="proPopupTiersGrid">
+          <div class="plan-tier-card" data-tier="starter">
+            <div class="plan-tier-badge-row">
+              <span class="plan-tier-promo-badge badge-entry">ENTRY PLAN</span>
+              <span class="plan-tier-cat">Selected Prompts</span>
+            </div>
+            <div class="plan-tier-top">
+              <span class="plan-tier-name">STARTER PLAN</span>
+              <span class="plan-tier-price" data-tier-price="starter">₹29<small>/1 mo</small></span>
+            </div>
+            <div class="plan-tier-limit-line">Prompt Limit: <strong>10 Prompts</strong></div>
+            <ul class="plan-tier-list">
+              <li>Pick 10 favourite prompts</li>
+              <li>Ad-free instant copy &amp; AI Take</li>
+              <li>Change picks once per month</li>
+            </ul>
+            <button type="button" class="plan-tier-request-btn" data-popup-tier="starter">Activate Starter · ₹29</button>
+          </div>
+
+          <div class="plan-tier-card plan-tier-popular" data-tier="creator">
+            <div class="plan-tier-badge-row">
+              <span class="plan-tier-promo-badge badge-popular">MOST POPULAR</span>
+              <span class="plan-tier-cat">Selected Prompts</span>
+            </div>
+            <div class="plan-tier-top">
+              <span class="plan-tier-name">CREATOR PLAN</span>
+              <span class="plan-tier-price" data-tier-price="creator">₹49<small>/1 mo</small></span>
+            </div>
+            <div class="plan-tier-limit-line">Prompt Limit: <strong>30 Prompts</strong></div>
+            <ul class="plan-tier-list">
+              <li>Pick 30 favourite prompts</li>
+              <li>Ad-free instant copy &amp; AI Take</li>
+              <li>Change picks once per month</li>
+            </ul>
+            <button type="button" class="plan-tier-request-btn" data-popup-tier="creator">Activate Creator · ₹49</button>
+          </div>
+
+          <div class="plan-tier-card" data-tier="artist">
+            <div class="plan-tier-badge-row">
+              <span class="plan-tier-promo-badge badge-advanced">ADVANCED</span>
+              <span class="plan-tier-cat">Selected Prompts</span>
+            </div>
+            <div class="plan-tier-top">
+              <span class="plan-tier-name">ARTIST PLAN</span>
+              <span class="plan-tier-price" data-tier-price="artist">₹59<small>/1 mo</small></span>
+            </div>
+            <div class="plan-tier-limit-line">Prompt Limit: <strong>50 Prompts</strong></div>
+            <ul class="plan-tier-list">
+              <li>Pick 50 favourite prompts</li>
+              <li>Ad-free instant copy &amp; AI Take</li>
+              <li>Change picks once per month</li>
+            </ul>
+            <button type="button" class="plan-tier-request-btn" data-popup-tier="artist">Activate Artist · ₹59</button>
+          </div>
+
+          <div class="plan-tier-card plan-tier-featured" data-tier="pro_elite">
+            <div class="plan-tier-badge-row">
+              <span class="plan-tier-promo-badge badge-best">BEST VALUE</span>
+              <span class="plan-tier-cat">All Access</span>
+            </div>
+            <div class="plan-tier-top">
+              <span class="plan-tier-name">PRO ELITE PLAN</span>
+              <span class="plan-tier-price" data-tier-price="pro_elite">₹79<small>/1 mo</small></span>
+            </div>
+            <div class="plan-tier-limit-line">Prompt Limit: <strong>Unlimited</strong></div>
+            <ul class="plan-tier-list">
+              <li>Unlimited all existing prompts</li>
+              <li>Auto-unlocks all new uploads</li>
+              <li>Ad-free instant copy &amp; AI Take</li>
+            </ul>
+            <button type="button" class="plan-tier-request-btn btn-pro-elite-cta" data-popup-tier="pro_elite">Activate Pro Elite · ₹79</button>
+          </div>
+        </div>
+
+        <div class="pro-popup-footer" id="proPopupFooter">
+          <div class="pro-popup-footer-primary">
+            <button type="button" class="pro-popup-trial-btn" id="btnProPopupContinueTrial" style="display: none;">
+              <svg style="width: 15px; height: 15px;"><use href="#icon-sparkles"></use></svg>
+              <span id="lblProPopupContinueTrial">Watch 21s Ad · Free Trial (5/5 left)</span>
+            </button>
+            <button type="button" class="pro-popup-slot-btn" id="btnProPopupPickSlot" style="display: none;">
+              <svg style="width: 15px; height: 15px;"><use href="#icon-plus"></use></svg>
+              <span id="lblProPopupPickSlot">Select This Prompt in My Slots</span>
+            </button>
+            <button type="button" class="pro-popup-trial-btn" id="btnProPopupSignIn" style="display: none;">
+              <svg style="width: 15px; height: 15px;"><use href="#icon-user"></use></svg>
+              <span>Sign In for 5 Free Trial Prompts (21s Ad)</span>
+            </button>
+          </div>
+          <div class="pro-popup-footer-meta">
+            <button type="button" class="pro-popup-link-btn" id="btnProPopupAccount">Account &amp; Status</button>
+            <button type="button" class="pro-popup-link-btn" id="btnProPopupDismiss">Maybe Later</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- PLAN UPGRADE PAYMENT RECEIPT & WHATSAPP APPROVAL MODAL -->
     <div class="pinterest-modal-backdrop pro-proof-backdrop" id="proPaymentProofModal">
       <div class="pro-proof-card" role="dialog" aria-modal="true" aria-labelledby="lblProProofPlanTitle">
@@ -2771,16 +2899,17 @@
             <div id="proUpiQrReady" class="pro-upi-ready" style="display: none;">
               <div class="pro-upi-head-row">
                 <div class="pro-upi-head-title">
-                  <strong>Scan &amp; Pay Instant UPI QR</strong>
-                  <span>Works with GPay, PhonePe, Paytm, BHIM &amp; all bank apps</span>
+                  <strong>Scan QR or Auto-Pay in PhonePe</strong>
+                  <span>Tap the QR or open PhonePe directly · Or send QR straight to PhonePe Scanner</span>
                 </div>
                 <span class="pro-upi-amount-pill" id="lblProUpiAmount">₹49</span>
               </div>
 
               <div class="pro-upi-layout">
-                <div class="pro-upi-canvas-frame">
+                <button type="button" class="pro-upi-canvas-frame pro-upi-canvas-btn" id="btnProUpiQrLaunch" title="Tap QR to open directly in PhonePe">
                   <canvas id="proUpiQrCanvas" width="176" height="176" aria-label="Dynamic UPI payment QR code"></canvas>
-                </div>
+                  <span class="pro-upi-qr-tap-hint">Tap QR &rarr; Open PhonePe</span>
+                </button>
 
                 <div class="pro-upi-meta">
                   <div class="pro-upi-payee-row">
@@ -2795,12 +2924,20 @@
                     Amount pre-filled automatically. After paying, upload your payment screenshot below.
                   </p>
                   <div class="pro-upi-btn-row">
+                    <a class="pro-upi-app-link pro-upi-phonepe-link" id="linkProPhonePeApp" href="#">Open PhonePe &middot; Auto-Pay</a>
+                    <button type="button" class="pro-upi-action-btn pro-upi-scanner-btn" id="btnShareQrToPhonePe">Send QR to Scanner</button>
+                    <a class="pro-upi-action-btn" id="linkProUpiApp" href="#">Other UPI App</a>
                     <button type="button" class="pro-upi-action-btn" id="btnCopyProUpiId">Copy UPI ID</button>
-                    <a class="pro-upi-app-link" id="linkProUpiApp" href="#">Pay via UPI App</a>
                     <button type="button" class="pro-upi-action-btn" id="btnDownloadProUpiQr">Save QR</button>
                   </div>
+                  <label class="pro-upi-autolaunch-row" for="chkAutoOpenPhonePe">
+                    <input type="checkbox" id="chkAutoOpenPhonePe" checked />
+                    <span>Auto-open PhonePe on mobile when selecting a plan</span>
+                  </label>
                 </div>
               </div>
+
+              <div class="pro-upi-auto-status" id="lblPhonePeAutoStatus" role="status" style="display: none;"></div>
             </div>
 
             <div id="proUpiQrMissing" class="pro-upi-missing-box" style="display: none;">

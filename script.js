@@ -50,7 +50,8 @@ import {
     SHOP_ORDERS: 'yashraj_shop_orders',
     SHOP_CONTACT: 'yashraj_shop_contact',
     FEED_LAYOUT: 'yashraj_feed_layout',
-    FREE_TRIAL_USES: 'yashraj_free_trial_uses_v1'
+    FREE_TRIAL_USES: 'yashraj_free_trial_uses_v1',
+    AUTO_OPEN_PHONEPE: 'yashraj_auto_open_phonepe'
   };
 
   const FREE_TRIAL_LIMIT = 5;
@@ -215,6 +216,11 @@ import {
       resolvePromise: null
     },
     selectedBillingDuration: '1m',
+    proPopup: {
+      pendingAction: null,
+      pendingCheckout: null,
+      skipOnceForAiLauncher: false
+    },
     proProof: {
       tier: 'creator',
       duration: '1m',
@@ -240,6 +246,9 @@ import {
       saving: false
     },
     proUpiUri: '',
+    proPhonePeUri: '',
+    autoOpenPhonePe: true,
+    proAutoOpenDone: false,
     adCampaign: {
       enabled: true,
       sponsorName: 'Yashraj Frames · Sponsored',
@@ -446,6 +455,23 @@ import {
     selectionPickerGrid: document.getElementById('selectionPickerGrid'),
     btnCancelSelectionPicker: document.getElementById('btnCancelSelectionPicker'),
     btnSaveSelectionPicker: document.getElementById('btnSaveSelectionPicker'),
+    proPlanPopupModal: document.getElementById('proPlanPopupModal'),
+    proPlanPopupCloseBtn: document.getElementById('proPlanPopupCloseBtn'),
+    proPopupContextRow: document.getElementById('proPopupContextRow'),
+    imgProPopupThumb: document.getElementById('imgProPopupThumb'),
+    proPopupThumbFallback: document.getElementById('proPopupThumbFallback'),
+    lblProPopupKicker: document.getElementById('lblProPopupKicker'),
+    lblProPopupTitle: document.getElementById('lblProPopupTitle'),
+    lblProPopupDesc: document.getElementById('lblProPopupDesc'),
+    proPopupDurationTabs: document.getElementById('proPopupDurationTabs'),
+    proPopupTiersGrid: document.getElementById('proPopupTiersGrid'),
+    btnProPopupContinueTrial: document.getElementById('btnProPopupContinueTrial'),
+    lblProPopupContinueTrial: document.getElementById('lblProPopupContinueTrial'),
+    btnProPopupPickSlot: document.getElementById('btnProPopupPickSlot'),
+    lblProPopupPickSlot: document.getElementById('lblProPopupPickSlot'),
+    btnProPopupSignIn: document.getElementById('btnProPopupSignIn'),
+    btnProPopupAccount: document.getElementById('btnProPopupAccount'),
+    btnProPopupDismiss: document.getElementById('btnProPopupDismiss'),
     proPaymentProofModal: document.getElementById('proPaymentProofModal'),
     proProofCloseBtn: document.getElementById('proProofCloseBtn'),
     lblProProofPlanBadge: document.getElementById('lblProProofPlanBadge'),
@@ -458,12 +484,17 @@ import {
     proUpiQrMissing: document.getElementById('proUpiQrMissing'),
     lblProUpiAmount: document.getElementById('lblProUpiAmount'),
     proUpiQrCanvas: document.getElementById('proUpiQrCanvas'),
+    btnProUpiQrLaunch: document.getElementById('btnProUpiQrLaunch'),
     lblProUpiPayeeName: document.getElementById('lblProUpiPayeeName'),
     lblProUpiId: document.getElementById('lblProUpiId'),
     lblProUpiPlanNote: document.getElementById('lblProUpiPlanNote'),
+    linkProPhonePeApp: document.getElementById('linkProPhonePeApp'),
+    btnShareQrToPhonePe: document.getElementById('btnShareQrToPhonePe'),
     btnCopyProUpiId: document.getElementById('btnCopyProUpiId'),
     linkProUpiApp: document.getElementById('linkProUpiApp'),
     btnDownloadProUpiQr: document.getElementById('btnDownloadProUpiQr'),
+    chkAutoOpenPhonePe: document.getElementById('chkAutoOpenPhonePe'),
+    lblPhonePeAutoStatus: document.getElementById('lblPhonePeAutoStatus'),
     btnAdminConfigureUpiFromModal: document.getElementById('btnAdminConfigureUpiFromModal'),
     proReceiptDropzone: document.getElementById('proReceiptDropzone'),
     inputProReceiptFile: document.getElementById('inputProReceiptFile'),
@@ -972,6 +1003,8 @@ import {
       if (savedLayout === 'grid' || savedLayout === 'masonry') {
         state.feedLayout = savedLayout;
       }
+      const autoPhonePe = localStorage.getItem(STORAGE_KEYS.AUTO_OPEN_PHONEPE);
+      if (autoPhonePe === 'false') state.autoOpenPhonePe = false;
       state.freeTrialUsed = loadFreeTrialUsed();
       updateOrdersBadge();
     } catch (e) {
@@ -1552,46 +1585,29 @@ import {
     );
   }
 
-  function enforceLockedPromptAction(actionLabel = 'Prompt access', pin = null) {
+  function enforceLockedPromptAction(actionLabel = 'Prompt access', pin = null, actionContext = null) {
     const trial = getFreeTrialState();
     const access = trial.access;
     if (trial.isPaid) {
       if (!pin || hasPromptAccessForPin(pin)) return true;
-      const selectedCount = access.selectedPromptIds.length;
-      const limit = access.promptLimit || 10;
-      if (selectedCount < limit) {
-        showToast(`Not in your ${limit} Selected Prompts (${selectedCount}/${limit} used). Select this prompt or open Manage Prompts.`);
-        openSelectedPromptsPicker(pin.id);
-      } else if (access.canModifySelection) {
-        showToast(`All ${limit} slots are full. Swap a prompt (1 change/month) or upgrade to PRO ELITE.`);
-        openSelectedPromptsPicker();
-      } else {
-        showToast(`${limit}/${limit} prompts locked until ${formatShortCooldownDate(access.nextSelectionChangeAt)}. Upgrade to PRO ELITE PLAN for unlimited access.`);
-        openAccountPlanModal();
-      }
+      openProPlanPopup({
+        ...(actionContext || {}),
+        actionType: actionContext?.actionType || 'upgrade',
+        actionLabel,
+        pin
+      });
       return false;
     }
     if (trial.canUseTrial) return true;
     if (!trial.requiresSignIn && !trial.blockedByAccountStatus && isTrialPinUnlockedInSession(pin)) {
       return true;
     }
-    if (trial.requiresSignIn || access.status === 'signed_out') {
-      showToast(`Sign in to unlock your ${trial.limit} Free Trial prompts (with 21s preview ad) or choose a Subscription Plan.`);
-      openClerkAuthModal('signIn');
-      return false;
-    }
-    if (trial.exhausted) {
-      showToast(`Free trial complete (${trial.limit}/${trial.limit} used)! Choose Starter, Creator, Artist, or Pro Elite for ad-free access.`);
-      openAccountPlanModal();
-      return false;
-    }
-    const msg = access.isExpired
-      ? `${actionLabel} locked — your access validity period has expired. Please renew your plan.`
-      : (access.status === 'pending'
-        ? `${actionLabel} locked — your account is awaiting manual approval from Studio Admin.`
-        : `${actionLabel} locked — your access is currently paused by Studio Admin.`);
-    showToast(msg);
-    openAccountPlanModal();
+    openProPlanPopup({
+      ...(actionContext || {}),
+      actionType: actionContext?.actionType || 'upgrade',
+      actionLabel,
+      pin
+    });
     return false;
   }
 
@@ -2170,23 +2186,28 @@ import {
     const trial = getFreeTrialState();
     const pin = options.pin || getAllPrompts().find(p => Number(p.id) === Number(pinId)) || null;
     const alreadyUnlockedTrial = !trial.isPaid && isTrialPinUnlockedInSession(pin);
+    const pendingPayload = {
+      actionType: 'copy',
+      pin,
+      rawPrompt: promptText || (pin ? pin.prompt : ''),
+      customizerApplied: Boolean(options.customizerApplied),
+      promptSuffix: options.promptSuffix || '',
+      notify
+    };
 
     if (trial.isPaid) {
-      if (!enforceLockedPromptAction('Prompt copy', pin)) return false;
+      if (!enforceLockedPromptAction('Prompt copy', pin, pendingPayload)) return false;
     } else if (!alreadyUnlockedTrial) {
+      if (!options.skipProPopup) {
+        openProPlanPopup(pendingPayload);
+        return false;
+      }
       if (!trial.canUseTrial) {
-        enforceLockedPromptAction('Prompt copy', pin);
+        enforceLockedPromptAction('Prompt copy', pin, pendingPayload);
         return false;
       }
       // Strictly gate behind the 21s unskippable ad — prompt is NOT copied until ad finishes
-      return runWithFreeTrialAdGate({
-        actionType: 'copy',
-        pin,
-        rawPrompt: promptText || (pin ? pin.prompt : ''),
-        customizerApplied: Boolean(options.customizerApplied),
-        promptSuffix: options.promptSuffix || '',
-        notify
-      });
+      return runWithFreeTrialAdGate(pendingPayload);
     }
 
     const effectivePromptText = promptText || (pin ? pin.prompt : '');
@@ -2418,7 +2439,26 @@ import {
   // ==========================================================================
   function copyPromptSync(promptText, pinId, options = {}) {
     const targetPin = options.pin || (pinId ? getAllPrompts().find(p => Number(p.id) === Number(pinId)) : null);
-    if (pinId && !enforceLockedPromptAction('Prompt copy', targetPin)) return false;
+    if (pinId) {
+      const trial = getFreeTrialState();
+      const alreadyUnlockedTrial = !trial.isPaid && isTrialPinUnlockedInSession(targetPin);
+      if (!trial.isPaid && !alreadyUnlockedTrial && !options.skipProPopup) {
+        openProPlanPopup({
+          actionType: 'copy',
+          pin: targetPin,
+          rawPrompt: promptText || (targetPin ? targetPin.prompt : ''),
+          customizerApplied: Boolean(options.customizerApplied),
+          promptSuffix: options.promptSuffix || '',
+          notify: true
+        });
+        return false;
+      }
+      if (!enforceLockedPromptAction('Prompt copy', targetPin, {
+        actionType: 'copy',
+        pin: targetPin,
+        rawPrompt: promptText || (targetPin ? targetPin.prompt : '')
+      })) return false;
+    }
     const clean = cleanPromptForAi(promptText);
     let copied = false;
     try {
@@ -2495,12 +2535,24 @@ import {
     }
   }
 
-  function openAiLauncherModal(pin) {
-    if (!enforceLockedPromptAction('AI Auto Take', pin)) return;
+  function openAiLauncherModal(pin, options = {}) {
     if (!pin) return;
+    const trial = getFreeTrialState();
+    const alreadyUnlockedTrial = !trial.isPaid && isTrialPinUnlockedInSession(pin);
+    if (!trial.isPaid && !alreadyUnlockedTrial && !options.skipProPopup) {
+      openProPlanPopup({
+        actionType: 'ai_launcher',
+        pin,
+        rawPrompt: pin.prompt || '',
+        customizerApplied: Boolean(pin._customizerApplied),
+        promptSuffix: pin._promptSuffix || ''
+      });
+      return;
+    }
+    if (!enforceLockedPromptAction('AI Auto Take', pin, { actionType: 'ai_launcher', pin })) return;
+    state.proPopup.skipOnceForAiLauncher = Boolean(options.skipProPopup);
     state.activeTargetPin = pin;
     if (dom.aiLauncherPromptPreview) {
-      const trial = getFreeTrialState();
       const isPinUnlocked = (trial.isPaid && hasPromptAccessForPin(pin)) || state.trialUnlockedPinIds.has(Number(pin.id));
       if (!isPinUnlocked) {
         dom.aiLauncherPromptPreview.textContent = `Free Trial (${trial.remaining} of ${trial.limit} left): Pick an AI app below — your prompt unlocks & launches right after the 21s Yashraj Frames preview ad.`;
@@ -2524,27 +2576,32 @@ import {
     }
   }
 
-  function executeAiAutoTake(pin, targetKey) {
+  function executeAiAutoTake(pin, targetKey, options = {}) {
     const trial = getFreeTrialState();
     const alreadyUnlockedTrial = !trial.isPaid && isTrialPinUnlockedInSession(pin);
+    const pendingPayload = {
+      actionType: 'ai_redirect',
+      pin,
+      rawPrompt: pin?.prompt || '',
+      targetKey,
+      customizerApplied: Boolean(pin?._customizerApplied),
+      promptSuffix: pin?._promptSuffix || ''
+    };
 
     if (trial.isPaid) {
-      if (!enforceLockedPromptAction('AI Auto Take redirect', pin)) return;
+      if (!enforceLockedPromptAction('AI Auto Take redirect', pin, pendingPayload)) return;
     } else if (!alreadyUnlockedTrial) {
+      if (!options.skipProPopup) {
+        openProPlanPopup(pendingPayload);
+        return;
+      }
       if (!trial.canUseTrial) {
-        enforceLockedPromptAction('AI Auto Take redirect', pin);
+        enforceLockedPromptAction('AI Auto Take redirect', pin, pendingPayload);
         return;
       }
       if (!pin) return;
       // Strictly gate behind the 21s unskippable ad — NO copy & NO redirect until ad finishes
-      void runWithFreeTrialAdGate({
-        actionType: 'ai_redirect',
-        pin,
-        rawPrompt: pin.prompt || '',
-        targetKey,
-        customizerApplied: Boolean(pin._customizerApplied),
-        promptSuffix: pin._promptSuffix || ''
-      });
+      void runWithFreeTrialAdGate(pendingPayload);
       return;
     }
 
@@ -2595,10 +2652,10 @@ import {
     }
   }
 
-  function handleAiAutoTake(pin) {
-    if (!enforceLockedPromptAction('AI Auto Take', pin)) return;
+  function handleAiAutoTake(pin, options = {}) {
     if (!pin) return;
-    state.activeTargetPin = pin;
+    const trial = getFreeTrialState();
+    const alreadyUnlockedTrial = !trial.isPaid && isTrialPinUnlockedInSession(pin);
 
     // Clear mobile-only default if user switched to desktop
     if (!isMobileDevice() && state.defaultAiApp === 'native_share') {
@@ -2607,11 +2664,28 @@ import {
       updateHeaderAiIndicator();
     }
 
+    const hasDefaultTarget = Boolean(state.defaultAiApp && AI_APPS[state.defaultAiApp]);
+    const pendingPayload = {
+      actionType: hasDefaultTarget ? 'ai_redirect' : 'ai_launcher',
+      pin,
+      rawPrompt: pin.prompt || '',
+      targetKey: hasDefaultTarget ? state.defaultAiApp : '',
+      customizerApplied: Boolean(pin._customizerApplied),
+      promptSuffix: pin._promptSuffix || ''
+    };
+
+    if (!trial.isPaid && !alreadyUnlockedTrial && !options.skipProPopup) {
+      openProPlanPopup(pendingPayload);
+      return;
+    }
+    if (!enforceLockedPromptAction('AI Auto Take', pin, pendingPayload)) return;
+    state.activeTargetPin = pin;
+
     // If user has a default AI app saved, launch immediately without extra clicks!
-    if (state.defaultAiApp && AI_APPS[state.defaultAiApp]) {
-      executeAiAutoTake(pin, state.defaultAiApp);
+    if (hasDefaultTarget) {
+      executeAiAutoTake(pin, state.defaultAiApp, { skipProPopup: Boolean(options.skipProPopup) });
     } else {
-      openAiLauncherModal(pin);
+      openAiLauncherModal(pin, { skipProPopup: Boolean(options.skipProPopup) });
     }
   }
 
@@ -2969,6 +3043,16 @@ import {
       } else {
         void loadNotifications(true);
         void refreshWebPushStatus({ syncToCloud: true });
+        if (state.proPopup.pendingCheckout) {
+          const pending = state.proPopup.pendingCheckout;
+          state.proPopup.pendingCheckout = null;
+          setTimeout(() => {
+            const freshPlan = cloudSync.getActivePlanMeta();
+            if (cloudSync.user && !cloudSync.isAdmin() && !(freshPlan.status === 'active' && freshPlan.id === pending.tier)) {
+              openProPaymentProofModal(pending.tier, pending.duration || state.selectedBillingDuration);
+            }
+          }, 120);
+        }
       }
     },
     onAccessUnlocked: () => {
@@ -3473,6 +3557,10 @@ import {
       });
     }
 
+    if (dom.proPlanPopupModal && dom.proPlanPopupModal.classList.contains('active')) {
+      updateProPlanPopupUI();
+    }
+
     if (dom.selectedPromptsModal && dom.selectedPromptsModal.classList.contains('active')) {
       renderSelectedPromptsPicker();
     }
@@ -3534,7 +3622,12 @@ import {
     return /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,32}$/.test(String(upiId || '').trim());
   }
 
-  function buildUpiPaymentUri({ upiId, payeeName = 'Yashraj Frames Studio', amount = 0, note = 'Yashraj Frames Plan' }) {
+  function isAndroidDevice() {
+    if (typeof navigator === 'undefined') return false;
+    return /Android/i.test(navigator.userAgent || '');
+  }
+
+  function buildUpiPaymentQuery({ upiId, payeeName = 'Yashraj Frames Studio', amount = 0, note = 'Yashraj Frames Plan' }) {
     const cleanPa = String(upiId || '').trim();
     const cleanPn = String(payeeName || 'Yashraj Frames Studio').trim() || 'Yashraj Frames Studio';
     const numericAmount = Number(amount);
@@ -3550,7 +3643,63 @@ import {
       'cu=INR',
       `tn=${encodeURIComponent(cleanNote)}`
     ];
-    return `upi://pay?${params.join('&')}`;
+    return params.join('&');
+  }
+
+  function buildUpiPaymentUri(params) {
+    return `upi://pay?${buildUpiPaymentQuery(params)}`;
+  }
+
+  function buildPhonePePaymentUri(params) {
+    const query = buildUpiPaymentQuery(params);
+    if (isAndroidDevice()) {
+      return `intent://pay?${query}#Intent;scheme=upi;package=com.phonepe.app;end`;
+    }
+    return `phonepe://pay?${query}`;
+  }
+
+  function setPhonePeAutoStatus(message) {
+    if (!dom.lblPhonePeAutoStatus) return;
+    if (!message) {
+      dom.lblPhonePeAutoStatus.style.display = 'none';
+      dom.lblPhonePeAutoStatus.textContent = '';
+      return;
+    }
+    dom.lblPhonePeAutoStatus.textContent = message;
+    dom.lblPhonePeAutoStatus.style.display = 'block';
+  }
+
+  function launchCustomAppUri(uri) {
+    if (!uri) return;
+    try {
+      const anchor = document.createElement('a');
+      anchor.href = uri;
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } catch {
+      // ignore deep link errors on desktop
+    }
+  }
+
+  function launchPhonePePayment({ autoTriggered = false } = {}) {
+    if (!state.proPhonePeUri) {
+      showToast('Studio UPI ID is not configured yet.');
+      return;
+    }
+    const tierMeta = getProTierMeta(state.proProof.tier, state.proProof.duration || state.selectedBillingDuration);
+    const amount = Number(tierMeta?.amount) || 0;
+    state.proAutoOpenDone = true;
+    launchCustomAppUri(state.proPhonePeUri);
+    setPhonePeAutoStatus(
+      autoTriggered
+        ? `Auto-opening PhonePe with ₹${amount} pre-filled. After paying, upload your screenshot below — or if PhonePe asks for a QR, tap "Send QR to Scanner".`
+        : `Opening PhonePe with ₹${amount} pre-filled. If PhonePe blocks link pay on your bank handle, tap "Send QR to Scanner".`
+    );
+    if (!autoTriggered) {
+      showToast(`Opening PhonePe for ₹${amount}...`);
+    }
   }
 
   function renderProUpiQrSection(tierMeta) {
@@ -3562,6 +3711,7 @@ import {
 
     if (!hasConfiguredUpi) {
       state.proUpiUri = '';
+      state.proPhonePeUri = '';
       if (dom.proUpiQrReady) dom.proUpiQrReady.style.display = 'none';
       if (dom.proUpiQrMissing) dom.proUpiQrMissing.style.display = 'flex';
       if (dom.btnAdminConfigureUpiFromModal) {
@@ -3576,23 +3726,29 @@ import {
     if (dom.lblProUpiPayeeName) dom.lblProUpiPayeeName.textContent = payeeName;
     if (dom.lblProUpiId) dom.lblProUpiId.textContent = upiId;
     if (dom.lblProUpiPlanNote) {
-      dom.lblProUpiPlanNote.textContent = `Pre-filled ₹${numericAmount} for ${tierMeta.name} (${tierMeta.durationLabel}). Scan & pay, then upload your screenshot below.`;
+      dom.lblProUpiPlanNote.textContent = `Pre-filled ₹${numericAmount} for ${tierMeta.name} (${tierMeta.durationLabel}). Tap QR or Open PhonePe, then upload your screenshot below.`;
     }
 
-    const upiUri = buildUpiPaymentUri({
+    const upiParams = {
       upiId,
       payeeName,
       amount: numericAmount,
       note: `Yashraj ${tierMeta.id} ${tierMeta.duration}`
-    });
+    };
+    const upiUri = buildUpiPaymentUri(upiParams);
+    const phonePeUri = buildPhonePePaymentUri(upiParams);
     state.proUpiUri = upiUri;
+    state.proPhonePeUri = phonePeUri;
+    if (dom.linkProPhonePeApp) {
+      dom.linkProPhonePeApp.href = phonePeUri;
+    }
     if (dom.linkProUpiApp) {
       dom.linkProUpiApp.href = upiUri;
     }
     if (dom.proUpiQrCanvas) {
       QRCode.toCanvas(dom.proUpiQrCanvas, upiUri, {
         width: 176,
-        margin: 2,
+        margin: 3,
         errorCorrectionLevel: 'M',
         color: {
           dark: '#0B0C10',
@@ -4290,19 +4446,77 @@ import {
     }
   }
 
-  function handleDownloadProUpiQr() {
-    if (!dom.proUpiQrCanvas || !state.proUpiUri) return;
+  async function renderProUpiQrDataUrlPng(size = 512) {
+    if (!state.proUpiUri) return '';
     try {
-      const dataUrl = dom.proUpiQrCanvas.toDataURL('image/png');
+      return await QRCode.toDataURL(state.proUpiUri, {
+        width: size,
+        margin: 4,
+        errorCorrectionLevel: 'M',
+        color: {
+          dark: '#0B0C10',
+          light: '#FFFFFF'
+        }
+      });
+    } catch {
+      return dom.proUpiQrCanvas ? dom.proUpiQrCanvas.toDataURL('image/png') : '';
+    }
+  }
+
+  async function handleDownloadProUpiQr() {
+    if (!state.proUpiUri) return;
+    try {
+      const dataUrl = await renderProUpiQrDataUrlPng(512);
+      if (!dataUrl) throw new Error('missing_qr');
       const tierMeta = getProTierMeta(state.proProof.tier, state.proProof.duration || state.selectedBillingDuration);
       const anchor = document.createElement('a');
       anchor.href = dataUrl;
-      anchor.download = `yashraj-upi-${tierMeta.id}-${tierMeta.amount}.png`;
+      anchor.download = `yashraj-phonepe-qr-${tierMeta.id}-${tierMeta.amount}.png`;
       anchor.click();
-      showToast(`Saved ₹${tierMeta.amount} UPI QR image`);
+      showToast(`Saved ₹${tierMeta.amount} PhonePe QR image — scan from Gallery in PhonePe`);
     } catch {
       showToast('Could not export QR image automatically');
     }
+  }
+
+  async function handleShareQrToPhonePeScanner() {
+    if (!state.proUpiUri) {
+      showToast('Studio UPI ID is not configured yet.');
+      return;
+    }
+    const tierMeta = getProTierMeta(state.proProof.tier, state.proProof.duration || state.selectedBillingDuration);
+    const dataUrl = await renderProUpiQrDataUrlPng(512);
+    if (!dataUrl) {
+      showToast('Could not prepare QR image right now.');
+      return;
+    }
+
+    try {
+      const res = await fetch(dataUrl);
+      const blob = await res.blob();
+      const fileName = `yashraj-phonepe-qr-${tierMeta.amount}.png`;
+      const qrFile = new File([blob], fileName, { type: 'image/png' });
+
+      if (typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [qrFile] }))) {
+        await navigator.share({
+          title: `Pay ₹${tierMeta.amount} via PhonePe Scanner`,
+          text: `Yashraj Frames · ${tierMeta.name} (₹${tierMeta.amount}) — Pick PhonePe to scan this QR directly.`,
+          files: [qrFile]
+        });
+        setPhonePeAutoStatus(`QR shared! After completing ₹${tierMeta.amount} payment in PhonePe, upload your screenshot below.`);
+        return;
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+
+    // Fallback: save crisp 512px QR PNG + guide user to PhonePe Scanner -> Gallery
+    const anchor = document.createElement('a');
+    anchor.href = dataUrl;
+    anchor.download = `yashraj-phonepe-qr-${tierMeta.id}-${tierMeta.amount}.png`;
+    anchor.click();
+    setPhonePeAutoStatus(`Saved ₹${tierMeta.amount} QR image to device! Open PhonePe Scanner → tap Gallery/Photo icon → select this QR image.`);
+    showToast(`Saved ₹${tierMeta.amount} QR — pick it in PhonePe Scanner → Gallery`);
   }
 
   function openProPaymentProofModal(tier, duration = state.selectedBillingDuration) {
@@ -4318,9 +4532,14 @@ import {
     state.proProof.submitting = false;
     state.proProof.whatsappUrl = '';
     state.proProof.whatsappText = '';
+    state.proAutoOpenDone = false;
+    setPhonePeAutoStatus('');
     clearProReceiptSelection();
     setProProofError('');
 
+    if (dom.chkAutoOpenPhonePe) {
+      dom.chkAutoOpenPhonePe.checked = Boolean(state.autoOpenPhonePe);
+    }
     if (dom.lblProProofPlanBadge) dom.lblProProofPlanBadge.textContent = `${tierMeta.name} · ${tierMeta.price}`;
     if (dom.lblProProofPlanTitle) dom.lblProProofPlanTitle.textContent = `Submit Payment Receipt for ${tierMeta.name}`;
     if (dom.lblProProofUserName) dom.lblProProofUserName.textContent = cloudSync.user.fullName || 'Studio Subscriber';
@@ -4339,6 +4558,10 @@ import {
 
     dom.proPaymentProofModal.classList.add('active');
     document.body.style.overflow = 'hidden';
+
+    if (isMobileDevice() && state.autoOpenPhonePe && state.proPhonePeUri && !state.proAutoOpenDone) {
+      launchPhonePePayment({ autoTriggered: true });
+    }
   }
 
   function closeProPaymentProofModal() {
@@ -4528,6 +4751,212 @@ import {
       : `Receipt uploaded! Opening WhatsApp (${APPROVAL_WHATSAPP_DISPLAY}) with receipt link...`);
   }
 
+  function updateProPlanPopupUI() {
+    if (!dom.proPlanPopupModal) return;
+    const trial = getFreeTrialState();
+    const access = trial.access;
+    const plan = cloudSync.getActivePlanMeta();
+    const user = cloudSync.user;
+    const pending = state.proPopup.pendingAction || {};
+    const pin = pending.pin || state.activeModalPin || null;
+    const activeDurKey = normalizeBillingDuration(state.selectedBillingDuration);
+    const activeDurMeta = PLAN_DURATION_OPTIONS[activeDurKey] || PLAN_DURATION_OPTIONS['1m'];
+    const currentTier = normalizePlanTier(plan.id);
+    const isRestrictedSelectedPlan = trial.isPaid && isSelectedPromptsPlan(access);
+
+    // Preview thumbnail & title context
+    if (dom.imgProPopupThumb && dom.proPopupThumbFallback) {
+      const thumbSrc = pin && typeof getPinImageSrc === 'function' ? getPinImageSrc(pin) : '';
+      if (thumbSrc) {
+        dom.imgProPopupThumb.src = thumbSrc;
+        dom.imgProPopupThumb.alt = pin.title || 'Selected studio style';
+        dom.imgProPopupThumb.style.display = 'block';
+        dom.proPopupThumbFallback.style.display = 'none';
+      } else {
+        dom.imgProPopupThumb.style.display = 'none';
+        dom.proPopupThumbFallback.style.display = 'flex';
+      }
+    }
+
+    const pinLabel = pin?.title ? `"${pin.title}"` : 'this studio prompt';
+
+    if (isRestrictedSelectedPlan) {
+      const selCount = access.selectedPromptIds.length;
+      const limit = access.promptLimit || 10;
+      if (dom.lblProPopupKicker) {
+        dom.lblProPopupKicker.textContent = `${access.planName} · ${selCount}/${limit} SLOTS USED`;
+      }
+      if (dom.lblProPopupTitle) {
+        dom.lblProPopupTitle.textContent = 'Upgrade to Pro Elite for All Prompts';
+      }
+      if (dom.lblProPopupDesc) {
+        dom.lblProPopupDesc.textContent = selCount < limit
+          ? `${pinLabel} is not in your ${limit} selected prompts yet (${selCount}/${limit} filled). Add it to a slot below or upgrade to Pro Elite for unlimited access.`
+          : (access.canModifySelection
+            ? `All ${limit} prompt slots in ${access.planName} are filled. Swap a prompt in your slots (once per month) or upgrade to Pro Elite for unlimited access.`
+            : `All ${limit} prompt slots are locked until ${formatShortCooldownDate(access.nextSelectionChangeAt)}. Upgrade to Pro Elite to unlock every prompt immediately.`);
+      }
+    } else if (!user || trial.requiresSignIn) {
+      if (dom.lblProPopupKicker) {
+        dom.lblProPopupKicker.textContent = 'PRO PLAN NOT ACTIVATED · SIGN IN OR UPGRADE';
+      }
+      if (dom.lblProPopupTitle) {
+        dom.lblProPopupTitle.textContent = `Activate Pro to Unlock ${pin?.title ? pin.title : 'Studio Prompts'}`;
+      }
+      if (dom.lblProPopupDesc) {
+        dom.lblProPopupDesc.textContent = `Get instant, ad-free access to ${pinLabel} and all studio prompts — or sign in free to try ${trial.limit} ad-supported Free Trial prompts.`;
+      }
+    } else if (trial.canUseTrial) {
+      if (dom.lblProPopupKicker) {
+        dom.lblProPopupKicker.textContent = `PRO NOT ACTIVATED · ${trial.remaining} OF ${trial.limit} FREE TRIAL LEFT`;
+      }
+      if (dom.lblProPopupTitle) {
+        dom.lblProPopupTitle.textContent = 'Activate Pro for Instant Ad-Free Prompts';
+      }
+      if (dom.lblProPopupDesc) {
+        dom.lblProPopupDesc.textContent = `You haven't activated a Pro plan yet. Pick a plan below to unlock ${pinLabel} instantly without ads — or watch a 21s preview ad to use 1 Free Trial credit.`;
+      }
+    } else if (trial.exhausted) {
+      if (dom.lblProPopupKicker) {
+        dom.lblProPopupKicker.textContent = `FREE TRIAL COMPLETE (${trial.limit}/${trial.limit} USED)`;
+      }
+      if (dom.lblProPopupTitle) {
+        dom.lblProPopupTitle.textContent = 'Upgrade to a Pro Plan to Continue';
+      }
+      if (dom.lblProPopupDesc) {
+        dom.lblProPopupDesc.textContent = `You have used all ${trial.limit} Free Trial prompts. Activate Starter, Creator, Artist, or Pro Elite below to unlock ${pinLabel} ad-free.`;
+      }
+    } else if (access.isExpired) {
+      if (dom.lblProPopupKicker) dom.lblProPopupKicker.textContent = 'PLAN VALIDITY EXPIRED';
+      if (dom.lblProPopupTitle) dom.lblProPopupTitle.textContent = 'Renew Your Pro Plan to Unlock Prompts';
+      if (dom.lblProPopupDesc) {
+        dom.lblProPopupDesc.textContent = `Your studio access validity has expired. Choose a plan and duration below to renew and unlock ${pinLabel}.`;
+      }
+    } else if (access.status === 'pending') {
+      if (dom.lblProPopupKicker) dom.lblProPopupKicker.textContent = `${plan.name} · PENDING APPROVAL`;
+      if (dom.lblProPopupTitle) dom.lblProPopupTitle.textContent = 'Your Pro Plan Request Is Pending Verification';
+      if (dom.lblProPopupDesc) {
+        dom.lblProPopupDesc.textContent = `Prompt access unlocks as soon as Studio Admin verifies your payment receipt. You can resend your receipt or switch plans below.`;
+      }
+    } else {
+      if (dom.lblProPopupKicker) dom.lblProPopupKicker.textContent = 'ACCOUNT ACCESS PAUSED';
+      if (dom.lblProPopupTitle) dom.lblProPopupTitle.textContent = 'Activate or Reactivate Your Pro Plan';
+      if (dom.lblProPopupDesc) {
+        dom.lblProPopupDesc.textContent = `Prompt access is currently paused on this account. Choose a plan below or contact ${PUBLIC_CONTACT_EMAIL} for reactivation.`;
+      }
+    }
+
+    // Sync duration tabs
+    if (dom.proPopupDurationTabs) {
+      dom.proPopupDurationTabs.querySelectorAll('[data-billing-duration]').forEach(btn => {
+        const isMatch = btn.getAttribute('data-billing-duration') === activeDurKey;
+        btn.classList.toggle('active', isMatch);
+        btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+      });
+    }
+
+    // Sync 4 plan cards & CTA labels
+    if (dom.proPopupTiersGrid) {
+      const hasReceipt = Boolean(cloudSync.subscription?.payment_proof?.receiptAttached);
+      dom.proPopupTiersGrid.querySelectorAll('.plan-tier-card').forEach(card => {
+        const tier = normalizePlanTier(card.getAttribute('data-tier'));
+        const tierCatalog = PLAN_CATALOG[tier] || PLAN_CATALOG.starter;
+        const priceMeta = getPlanPriceMeta(tier, activeDurKey);
+        const isCurrent = Boolean(user && tier === currentTier);
+        card.classList.toggle('is-current', isCurrent);
+
+        const priceEl = card.querySelector(`[data-tier-price="${tier}"]`) || card.querySelector('.plan-tier-price');
+        if (priceEl) {
+          priceEl.innerHTML = `₹${priceMeta.amount}<small>/${activeDurMeta.shortLabel}</small>`;
+        }
+
+        const reqBtn = card.querySelector('[data-popup-tier]');
+        if (reqBtn) {
+          const shortLabel = tierCatalog.name.replace(' PLAN', '');
+          if (isCurrent && plan.status === 'active' && normalizeBillingDuration(plan.billingDuration) === activeDurKey) {
+            reqBtn.disabled = true;
+            reqBtn.textContent = 'Current Active Plan';
+          } else if (isCurrent && plan.status === 'pending') {
+            reqBtn.disabled = false;
+            reqBtn.textContent = hasReceipt
+              ? 'Resend Receipt · WhatsApp'
+              : `Upload Receipt · ₹${priceMeta.amount}`;
+          } else {
+            reqBtn.disabled = false;
+            reqBtn.textContent = `Activate ${shortLabel} · ₹${priceMeta.amount}`;
+          }
+        }
+      });
+    }
+
+    // Footer contextual fallback actions
+    const canRunTrialFromPopup = Boolean(
+      user &&
+      trial.canUseTrial &&
+      pending.pin &&
+      ['copy', 'ai_redirect', 'ai_launcher'].includes(pending.actionType)
+    );
+    if (dom.btnProPopupContinueTrial && dom.lblProPopupContinueTrial) {
+      dom.btnProPopupContinueTrial.style.display = canRunTrialFromPopup ? 'inline-flex' : 'none';
+      dom.lblProPopupContinueTrial.textContent = `Watch 21s Ad · Free Trial (${trial.remaining}/${trial.limit} left)`;
+    }
+    if (dom.btnProPopupPickSlot && dom.lblProPopupPickSlot) {
+      dom.btnProPopupPickSlot.style.display = isRestrictedSelectedPlan ? 'inline-flex' : 'none';
+      if (isRestrictedSelectedPlan) {
+        const selCount = access.selectedPromptIds.length;
+        const limit = access.promptLimit || 10;
+        dom.lblProPopupPickSlot.textContent = selCount < limit
+          ? `Select This Prompt (${selCount}/${limit} Slots)`
+          : (access.canModifySelection ? 'Swap in My Slots (1x/Month)' : 'View My Selected Prompts');
+      }
+    }
+    if (dom.btnProPopupSignIn) {
+      dom.btnProPopupSignIn.style.display = (!user || trial.requiresSignIn) ? 'inline-flex' : 'none';
+    }
+  }
+
+  function openProPlanPopup(actionContext = null) {
+    if (!dom.proPlanPopupModal) {
+      openAccountPlanModal();
+      return;
+    }
+    state.proPopup.pendingAction = actionContext || null;
+    updateProPlanPopupUI();
+    dom.proPlanPopupModal.classList.add('active');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeProPlanPopup() {
+    if (!dom.proPlanPopupModal) return;
+    dom.proPlanPopupModal.classList.remove('active');
+    if (
+      !state.activeModalPin &&
+      (!dom.accountPlanModal || !dom.accountPlanModal.classList.contains('active')) &&
+      (!dom.proPaymentProofModal || !dom.proPaymentProofModal.classList.contains('active')) &&
+      (!dom.selectedPromptsModal || !dom.selectedPromptsModal.classList.contains('active'))
+    ) {
+      document.body.style.overflow = '';
+    }
+  }
+
+  function continueProPopupPendingTrial() {
+    const pending = state.proPopup.pendingAction;
+    closeProPlanPopup();
+    if (!pending || !pending.pin) return;
+    if (pending.actionType === 'copy') {
+      void copyPromptToClipboard(pending.rawPrompt || pending.pin.prompt, pending.pin.id, pending.notify !== false, {
+        pin: pending.pin,
+        customizerApplied: Boolean(pending.customizerApplied),
+        promptSuffix: pending.promptSuffix || '',
+        skipProPopup: true
+      });
+    } else if (pending.actionType === 'ai_redirect' && pending.targetKey) {
+      executeAiAutoTake(pending.pin, pending.targetKey, { skipProPopup: true });
+    } else if (pending.actionType === 'ai_launcher') {
+      openAiLauncherModal(pending.pin, { skipProPopup: true });
+    }
+  }
+
   function openAccountPlanModal() {
     if (!dom.accountPlanModal) return;
     updateAccountAndSubscriptionUI();
@@ -4538,7 +4967,11 @@ import {
   function closeAccountPlanModal() {
     if (!dom.accountPlanModal) return;
     dom.accountPlanModal.classList.remove('active');
-    if (!state.activeModalPin && (!dom.selectedPromptsModal || !dom.selectedPromptsModal.classList.contains('active'))) {
+    if (
+      !state.activeModalPin &&
+      (!dom.proPlanPopupModal || !dom.proPlanPopupModal.classList.contains('active')) &&
+      (!dom.selectedPromptsModal || !dom.selectedPromptsModal.classList.contains('active'))
+    ) {
       document.body.style.overflow = '';
     }
   }
@@ -9864,9 +10297,11 @@ Looking forward to welcoming you! Thank you.`);
           localStorage.setItem(STORAGE_KEYS.DEFAULT_AI_APP, targetKey);
           updateHeaderAiIndicator();
         }
+        const skipPopupFromLauncher = Boolean(state.proPopup.skipOnceForAiLauncher);
+        state.proPopup.skipOnceForAiLauncher = false;
         closeAiLauncherModal();
         if (state.activeTargetPin) {
-          executeAiAutoTake(state.activeTargetPin, targetKey);
+          executeAiAutoTake(state.activeTargetPin, targetKey, { skipProPopup: skipPopupFromLauncher });
         }
         return;
       }
@@ -10541,11 +10976,68 @@ Looking forward to welcoming you! Thank you.`);
         if (!reqBtn || reqBtn.disabled) return;
         const tier = normalizePlanTier(reqBtn.getAttribute('data-request-tier'));
         if (!cloudSync.user) {
+          state.proPopup.pendingCheckout = { tier, duration: state.selectedBillingDuration };
           closeAccountPlanModal();
           await openClerkAuthModal('signIn');
           return;
         }
         openProPaymentProofModal(tier, state.selectedBillingDuration);
+      });
+    }
+
+    // Pro Plan Pop-up Listeners (Triggered when trying to get a prompt without Pro activated)
+    if (dom.proPlanPopupCloseBtn) dom.proPlanPopupCloseBtn.addEventListener('click', closeProPlanPopup);
+    if (dom.btnProPopupDismiss) dom.btnProPopupDismiss.addEventListener('click', closeProPlanPopup);
+    if (dom.proPlanPopupModal) {
+      dom.proPlanPopupModal.addEventListener('click', (e) => {
+        if (e.target === dom.proPlanPopupModal) closeProPlanPopup();
+      });
+    }
+    if (dom.proPopupDurationTabs) {
+      dom.proPopupDurationTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-billing-duration]');
+        if (!btn) return;
+        state.selectedBillingDuration = normalizeBillingDuration(btn.getAttribute('data-billing-duration'));
+        updateAccountAndSubscriptionUI();
+        updateProPlanPopupUI();
+      });
+    }
+    if (dom.proPopupTiersGrid) {
+      dom.proPopupTiersGrid.addEventListener('click', async (e) => {
+        const reqBtn = e.target.closest('[data-popup-tier]');
+        if (!reqBtn || reqBtn.disabled) return;
+        const tier = normalizePlanTier(reqBtn.getAttribute('data-popup-tier'));
+        if (!cloudSync.user) {
+          state.proPopup.pendingCheckout = { tier, duration: state.selectedBillingDuration };
+          closeProPlanPopup();
+          await openClerkAuthModal('signIn');
+          return;
+        }
+        closeProPlanPopup();
+        openProPaymentProofModal(tier, state.selectedBillingDuration);
+      });
+    }
+    if (dom.btnProPopupContinueTrial) {
+      dom.btnProPopupContinueTrial.addEventListener('click', continueProPopupPendingTrial);
+    }
+    if (dom.btnProPopupPickSlot) {
+      dom.btnProPopupPickSlot.addEventListener('click', () => {
+        const pendingPin = state.proPopup.pendingAction?.pin || state.activeModalPin || null;
+        closeProPlanPopup();
+        openSelectedPromptsPicker(pendingPin ? pendingPin.id : null);
+      });
+    }
+    if (dom.btnProPopupSignIn) {
+      dom.btnProPopupSignIn.addEventListener('click', async () => {
+        state.proPopup.pendingCheckout = null;
+        closeProPlanPopup();
+        await openClerkAuthModal('signIn');
+      });
+    }
+    if (dom.btnProPopupAccount) {
+      dom.btnProPopupAccount.addEventListener('click', () => {
+        closeProPlanPopup();
+        openAccountPlanModal();
       });
     }
 
@@ -10640,13 +11132,41 @@ Looking forward to welcoming you! Thank you.`);
         }
       });
     }
+    if (dom.btnProUpiQrLaunch) {
+      dom.btnProUpiQrLaunch.addEventListener('click', () => {
+        launchPhonePePayment({ autoTriggered: false });
+      });
+    }
+    if (dom.linkProPhonePeApp) {
+      dom.linkProPhonePeApp.addEventListener('click', () => {
+        const tierMeta = getProTierMeta(state.proProof.tier, state.proProof.duration || state.selectedBillingDuration);
+        setPhonePeAutoStatus(`Opening PhonePe for ₹${tierMeta.amount}... Upload your screenshot below once payment succeeds.`);
+      });
+    }
+    if (dom.btnShareQrToPhonePe) {
+      dom.btnShareQrToPhonePe.addEventListener('click', () => {
+        void handleShareQrToPhonePeScanner();
+      });
+    }
+    if (dom.chkAutoOpenPhonePe) {
+      dom.chkAutoOpenPhonePe.addEventListener('change', (e) => {
+        state.autoOpenPhonePe = Boolean(e.target.checked);
+        try {
+          localStorage.setItem(STORAGE_KEYS.AUTO_OPEN_PHONEPE, state.autoOpenPhonePe ? 'true' : 'false');
+        } catch {
+          // ignore storage write error
+        }
+      });
+    }
     if (dom.btnCopyProUpiId) {
       dom.btnCopyProUpiId.addEventListener('click', () => {
         void handleCopyProUpiId();
       });
     }
     if (dom.btnDownloadProUpiQr) {
-      dom.btnDownloadProUpiQr.addEventListener('click', handleDownloadProUpiQr);
+      dom.btnDownloadProUpiQr.addEventListener('click', () => {
+        void handleDownloadProUpiQr();
+      });
     }
     if (dom.btnAdminConfigureUpiFromModal) {
       dom.btnAdminConfigureUpiFromModal.addEventListener('click', () => {
@@ -10825,15 +11345,10 @@ Looking forward to welcoming you! Thank you.`);
       });
     }
 
-    // Locked Pin Modal -> Open Clerk Sign In (if signed out) or Account Status Modal (if signed in)
+    // Locked Pin Modal -> Open Pro Plan Pop-up (preserves pin context & offers instant Pro activation or Free Trial sign-in)
     if (dom.btnModalLockAccount) {
       dom.btnModalLockAccount.addEventListener('click', () => {
-        closePinModal();
-        if (typeof cloudSync === 'undefined' || !cloudSync.user) {
-          openClerkAuthModal('signIn');
-        } else {
-          openAccountPlanModal();
-        }
+        openProPlanPopup({ actionType: 'upgrade', pin: state.activeModalPin });
       });
     }
 
@@ -11420,29 +11935,27 @@ Looking forward to welcoming you! Thank you.`);
     // Free Trial Pill, Selected Prompts Pill & Upgrade CTA Handlers
     if (dom.feedFreeTrialPill) {
       dom.feedFreeTrialPill.addEventListener('click', () => {
-        if (typeof cloudSync !== 'undefined' && cloudSync.user) openAccountPlanModal();
-        else openClerkAuthModal('signIn');
+        openProPlanPopup({ actionType: 'upgrade' });
       });
     }
     if (dom.feedSelectedPlanPill) {
       dom.feedSelectedPlanPill.addEventListener('click', () => {
         const access = getPromptAccessState();
         if (!isSelectedPromptsPlan(access)) {
-          openAccountPlanModal();
+          openProPlanPopup({ actionType: 'upgrade' });
           return;
         }
         const limit = access.promptLimit || 10;
         if (access.selectedPromptIds.length < limit || access.canModifySelection) {
           openSelectedPromptsPicker();
         } else {
-          openAccountPlanModal();
+          openProPlanPopup({ actionType: 'upgrade' });
         }
       });
     }
     if (dom.btnModalTrialUpgrade) {
       dom.btnModalTrialUpgrade.addEventListener('click', () => {
-        if (typeof cloudSync !== 'undefined' && cloudSync.user) openAccountPlanModal();
-        else openClerkAuthModal('signIn');
+        openProPlanPopup({ actionType: 'upgrade', pin: state.activeModalPin });
       });
     }
     if (dom.btnModalTrialWatchAd) {
@@ -11452,7 +11965,7 @@ Looking forward to welcoming you! Thank you.`);
           getCustomizedPrompt(state.activeModalPin),
           state.activeModalPin.id,
           true,
-          { pin: state.activeModalPin, customizerApplied: true }
+          { pin: state.activeModalPin, customizerApplied: true, skipProPopup: true }
         );
       });
     }
@@ -11845,6 +12358,7 @@ Looking forward to welcoming you! Thank you.`);
         else if (dom.iosInstallGuideModal && dom.iosInstallGuideModal.classList.contains('active')) dom.iosInstallGuideModal.classList.remove('active');
         else if (dom.mobileToolsSheet && dom.mobileToolsSheet.classList.contains('active')) closeMobileToolsSheet();
         else if (dom.proPaymentProofModal && dom.proPaymentProofModal.classList.contains('active')) closeProPaymentProofModal();
+        else if (dom.proPlanPopupModal && dom.proPlanPopupModal.classList.contains('active')) closeProPlanPopup();
         else if (dom.selectedPromptsModal && dom.selectedPromptsModal.classList.contains('active')) closeSelectedPromptsPicker();
         else if (dom.accountPlanModal && dom.accountPlanModal.classList.contains('active')) closeAccountPlanModal();
         else if (dom.aiAutoTakeModal && dom.aiAutoTakeModal.classList.contains('active')) closeAiLauncherModal();
