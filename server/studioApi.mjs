@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import * as webpush from 'web-push';
 
 export const ADMIN_EMAIL = 'yashrajart1999@gmail.com';
 export const APPROVAL_WHATSAPP_NUMBER = '917588598293';
@@ -874,7 +875,8 @@ let cachedAdminDir = {
   upiConfig: null,
   adCampaign: null,
   adCampaignStats: null,
-  announcements: []
+  announcements: [],
+  vapidKeys: null
 };
 const adEventRateLimitByUser = new Map();
 
@@ -1052,9 +1054,119 @@ function normalizeAnnouncementsList(raw) {
       actionType: VALID_NOTIFICATION_ACTIONS.has(actionRaw) ? actionRaw : 'none',
       createdAt: typeof item.createdAt === 'string' && item.createdAt.trim() ? item.createdAt.trim() : new Date().toISOString()
     });
-    if (out.length >= 8) break;
+    if (out.length >= 10) break;
   }
   return out;
+}
+
+function normalizeCustomNotificationsList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || '').trim();
+    if (!/^[a-zA-Z0-9_-]{4,56}$/.test(id) || seen.has(id)) continue;
+    const title = cleanPlainStudioText(item.title, '', 64);
+    const message = cleanPlainStudioText(item.message, '', 240);
+    if (!title || !message) continue;
+    seen.add(id);
+    const toneRaw = String(item.tone || 'gold').trim().toLowerCase();
+    const actionRaw = String(item.actionType || 'none').trim().toLowerCase();
+    const targetTypeRaw = String(item.targetType || 'user').trim().toLowerCase();
+    out.push({
+      id,
+      title,
+      message,
+      tone: VALID_NOTIFICATION_TONES.has(toneRaw) ? toneRaw : 'gold',
+      actionType: VALID_NOTIFICATION_ACTIONS.has(actionRaw) ? actionRaw : 'none',
+      targetType: ['all', 'tier', 'user'].includes(targetTypeRaw) ? targetTypeRaw : 'user',
+      createdAt: typeof item.createdAt === 'string' && item.createdAt.trim() ? item.createdAt.trim() : new Date().toISOString()
+    });
+    if (out.length >= 15) break;
+  }
+  return out;
+}
+
+function isDisallowedPushHostname(rawHost) {
+  const host = String(rawHost || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+    const parts = host.split('.').map(Number);
+    const [a, b] = parts;
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+  }
+  if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:') || host.startsWith('::ffff:127.')) {
+    return true;
+  }
+  return false;
+}
+
+function validateWebPushSubscription(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawEndpoint = String(raw.endpoint || '').trim();
+  if (!rawEndpoint || rawEndpoint.length > 800) return null;
+  let parsed;
+  try {
+    parsed = new URL(rawEndpoint);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  if (parsed.username || parsed.password) return null;
+  if (isDisallowedPushHostname(parsed.hostname)) return null;
+
+  const keys = raw.keys && typeof raw.keys === 'object' ? raw.keys : {};
+  const p256dh = String(keys.p256dh || '').trim();
+  const authKey = String(keys.auth || '').trim();
+  if (!/^[A-Za-z0-9_-]{20,220}={0,2}$/.test(p256dh)) return null;
+  if (!/^[A-Za-z0-9_-]{10,120}={0,2}$/.test(authKey)) return null;
+
+  return {
+    endpoint: parsed.toString(),
+    keys: {
+      p256dh,
+      auth: authKey
+    },
+    deviceLabel: cleanPlainStudioText(raw.deviceLabel, 'Studio Device', 48),
+    updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt.trim() ? raw.updatedAt.trim() : new Date().toISOString()
+  };
+}
+
+function normalizeStoredPushSubscriptions(raw) {
+  if (!Array.isArray(raw)) return [];
+  const byEndpoint = new Map();
+  for (const item of raw) {
+    const valid = validateWebPushSubscription(item);
+    if (!valid) continue;
+    byEndpoint.set(valid.endpoint, valid);
+  }
+  return Array.from(byEndpoint.values()).slice(-6);
+}
+
+function resolveNotificationActionMeta(actionType) {
+  const clean = VALID_NOTIFICATION_ACTIONS.has(String(actionType || '').trim().toLowerCase())
+    ? String(actionType).trim().toLowerCase()
+    : 'none';
+  if (clean === 'open_plans') return { actionType: clean, actionLabel: 'View Plans', url: '/?notifAction=open_plans' };
+  if (clean === 'open_framing') return { actionType: clean, actionLabel: 'Framing Studio', url: '/?notifAction=open_framing#framing' };
+  if (clean === 'open_orders') return { actionType: clean, actionLabel: 'View Orders', url: '/?notifAction=open_orders' };
+  if (clean === 'explore_home') return { actionType: clean, actionLabel: 'Explore Styles', url: '/?notifAction=explore_home#home' };
+  if (clean === 'open_selection_picker') return { actionType: clean, actionLabel: 'Select Prompts', url: '/?notifAction=open_selection_picker' };
+  return { actionType: 'none', actionLabel: '', url: '/' };
 }
 
 function sanitizeReadNotificationIds(raw) {
@@ -1161,7 +1273,10 @@ function getEnvConfig() {
     supabaseUrl,
     supabaseSecretKey: pick(['SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY']),
     studioUpiId: pick(['STUDIO_UPI_ID', 'VITE_STUDIO_UPI_ID']),
-    studioUpiName: pick(['STUDIO_UPI_NAME', 'VITE_STUDIO_UPI_NAME'])
+    studioUpiName: pick(['STUDIO_UPI_NAME', 'VITE_STUDIO_UPI_NAME']),
+    vapidPublicKey: pick(['VAPID_PUBLIC_KEY']),
+    vapidPrivateKey: pick(['VAPID_PRIVATE_KEY']),
+    vapidSubject: pick(['VAPID_SUBJECT']) || 'mailto:tech.yashrajframes@gmail.com'
   };
   return cachedEnv;
 }
@@ -1552,6 +1667,7 @@ function buildMergedSubscriber(clerkUser, supaRow = null, styleCount = 0, orderC
     approved_at: (typeof meta.approvedAt === 'string' ? meta.approvedAt : null) || (typeof supaRow?.approved_at === 'string' ? supaRow.approved_at : null),
     paused_at: (typeof meta.pausedAt === 'string' ? meta.pausedAt : null) || (typeof supaRow?.paused_at === 'string' ? supaRow.paused_at : null),
     payment_proof: (meta.paymentProof && typeof meta.paymentProof === 'object') ? meta.paymentProof : null,
+    push_devices_count: normalizeStoredPushSubscriptions(meta.pushSubscriptions).length,
     customStyleCount: styleCount,
     shopOrderCount: orderCount
   };
@@ -1672,6 +1788,7 @@ async function resolveAdminDirectory(forceRefresh = false) {
     let resolvedAdCampaign = null;
     let resolvedAdStats = null;
     let resolvedAnnouncements = [];
+    let resolvedVapidKeys = null;
     for (const adminUser of res.data) {
       const metaBadges = adminUser?.public_metadata?.pinBadges;
       if (metaBadges && typeof metaBadges === 'object') {
@@ -1707,6 +1824,13 @@ async function resolveAdminDirectory(forceRefresh = false) {
           resolvedAnnouncements = anns;
         }
       }
+      const vk = adminUser?.public_metadata?.vapidKeys;
+      if (vk && typeof vk === 'object' && typeof vk.publicKey === 'string' && typeof vk.privateKey === 'string' && vk.publicKey && vk.privateKey) {
+        resolvedVapidKeys = {
+          publicKey: vk.publicKey.trim(),
+          privateKey: vk.privateKey.trim()
+        };
+      }
     }
     cachedAdminDir = {
       fetchedAt: now,
@@ -1715,7 +1839,8 @@ async function resolveAdminDirectory(forceRefresh = false) {
       upiConfig: resolvedMetaUpi,
       adCampaign: resolvedAdCampaign || normalizeAdCampaign(null),
       adCampaignStats: resolvedAdStats || normalizeAdCampaignStats(null),
-      announcements: resolvedAnnouncements
+      announcements: resolvedAnnouncements,
+      vapidKeys: resolvedVapidKeys
     };
     return cachedAdminDir;
   }
@@ -1725,6 +1850,184 @@ async function resolveAdminDirectory(forceRefresh = false) {
 async function resolveAdminUserIds() {
   const dir = await resolveAdminDirectory(false);
   return dir.ids || null;
+}
+
+async function ensureVapidKeys() {
+  const cfg = getEnvConfig();
+  const subject = /^mailto:|^https?:\/\//i.test(cfg.vapidSubject || '')
+    ? cfg.vapidSubject
+    : 'mailto:tech.yashrajframes@gmail.com';
+
+  if (cfg.vapidPublicKey && cfg.vapidPrivateKey) {
+    return {
+      publicKey: cfg.vapidPublicKey,
+      privateKey: cfg.vapidPrivateKey,
+      subject
+    };
+  }
+
+  const dir = await resolveAdminDirectory(false);
+  if (dir.vapidKeys?.publicKey && dir.vapidKeys?.privateKey) {
+    return {
+      publicKey: dir.vapidKeys.publicKey,
+      privateKey: dir.vapidKeys.privateKey,
+      subject
+    };
+  }
+
+  // Generate persistent VAPID keys once and store in Admin Clerk public_metadata (private key never sent to browser)
+  const adminRes = await clerkRequest(`/users?email_address[]=${encodeURIComponent(ADMIN_EMAIL)}&limit=5`);
+  const adminUser = Array.isArray(adminRes.data) && adminRes.data[0] ? adminRes.data[0] : null;
+  const existingVk = adminUser?.public_metadata?.vapidKeys;
+  if (existingVk?.publicKey && existingVk?.privateKey) {
+    cachedAdminDir = {
+      ...cachedAdminDir,
+      vapidKeys: { publicKey: existingVk.publicKey, privateKey: existingVk.privateKey }
+    };
+    return {
+      publicKey: existingVk.publicKey,
+      privateKey: existingVk.privateKey,
+      subject
+    };
+  }
+
+  const generated = webpush.generateVAPIDKeys();
+  if (adminUser?.id) {
+    const adminMeta = (adminUser.public_metadata && typeof adminUser.public_metadata === 'object')
+      ? { ...adminUser.public_metadata }
+      : {};
+    await clerkRequest(`/users/${encodeURIComponent(adminUser.id)}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        public_metadata: {
+          ...adminMeta,
+          vapidKeys: {
+            publicKey: generated.publicKey,
+            privateKey: generated.privateKey,
+            createdAt: new Date().toISOString()
+          }
+        }
+      })
+    });
+  }
+  cachedAdminDir = {
+    ...cachedAdminDir,
+    vapidKeys: {
+      publicKey: generated.publicKey,
+      privateKey: generated.privateKey
+    }
+  };
+  return {
+    publicKey: generated.publicKey,
+    privateKey: generated.privateKey,
+    subject
+  };
+}
+
+async function dispatchWebPushToClerkUsers(clerkUsers = [], notificationPayload = {}) {
+  const users = Array.isArray(clerkUsers) ? clerkUsers.filter(Boolean) : [];
+  if (users.length === 0) {
+    return { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+  }
+  let vapid;
+  try {
+    vapid = await ensureVapidKeys();
+  } catch (err) {
+    console.warn('[Yashraj Studio Push] Unable to load VAPID keys:', err?.message || err);
+    return { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+  }
+  if (!vapid?.publicKey || !vapid?.privateKey) {
+    return { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+  }
+
+  const actionMeta = resolveNotificationActionMeta(notificationPayload.actionType);
+  const bodyJson = JSON.stringify({
+    id: String(notificationPayload.id || `push_${Date.now().toString(36)}`),
+    title: cleanPlainStudioText(notificationPayload.title, 'Yashraj Frames Studio', 80),
+    body: cleanPlainStudioText(notificationPayload.message || notificationPayload.body, 'New update in Yashraj Frames Studio.', 240),
+    tone: String(notificationPayload.tone || 'gold'),
+    actionType: actionMeta.actionType,
+    url: actionMeta.url,
+    tag: String(notificationPayload.tag || notificationPayload.id || 'yashraj-studio-notice')
+  });
+
+  const tasks = [];
+  const staleByUser = new Map();
+
+  for (const user of users) {
+    const subs = normalizeStoredPushSubscriptions(user?.public_metadata?.pushSubscriptions);
+    for (const sub of subs) {
+      tasks.push(
+        webpush.sendNotification(
+          { endpoint: sub.endpoint, keys: sub.keys },
+          bodyJson,
+          {
+            TTL: 86400,
+            vapidDetails: {
+              subject: vapid.subject,
+              publicKey: vapid.publicKey,
+              privateKey: vapid.privateKey
+            }
+          }
+        ).then(
+          () => ({ ok: true, userId: user.id, endpoint: sub.endpoint }),
+          (err) => {
+            const statusCode = Number(err?.statusCode) || 0;
+            if (statusCode === 404 || statusCode === 410) {
+              const set = staleByUser.get(user.id) || new Set();
+              set.add(sub.endpoint);
+              staleByUser.set(user.id, set);
+            }
+            return { ok: false, statusCode, userId: user.id, endpoint: sub.endpoint };
+          }
+        )
+      );
+    }
+  }
+
+  if (tasks.length === 0) {
+    return { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+  }
+
+  const settled = await Promise.all(tasks);
+  let delivered = 0;
+  let failed = 0;
+  for (const item of settled) {
+    if (item.ok) delivered += 1;
+    else failed += 1;
+  }
+
+  let pruned = 0;
+  if (staleByUser.size > 0) {
+    await Promise.all(
+      Array.from(staleByUser.entries()).map(async ([userId, deadEndpoints]) => {
+        const userRecord = users.find(u => u.id === userId);
+        if (!userRecord) return;
+        const meta = (userRecord.public_metadata && typeof userRecord.public_metadata === 'object')
+          ? { ...userRecord.public_metadata }
+          : {};
+        const remaining = normalizeStoredPushSubscriptions(meta.pushSubscriptions)
+          .filter(s => !deadEndpoints.has(s.endpoint));
+        pruned += deadEndpoints.size;
+        await clerkRequest(`/users/${encodeURIComponent(userId)}/metadata`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            public_metadata: {
+              ...meta,
+              pushSubscriptions: remaining
+            }
+          })
+        });
+      })
+    );
+  }
+
+  return {
+    attempted: tasks.length,
+    delivered,
+    failed,
+    pruned
+  };
 }
 
 function mapDbStyleToClient(row, includePrompt) {
@@ -1794,6 +2097,16 @@ export async function handleStudioApiRequest(req, res) {
     sendJson(res, 200, {
       ok: true,
       campaign
+    }, { 'Cache-Control': 'no-store' });
+    return true;
+  }
+
+  if (pathname === '/api/push/vapid-public-key' && method === 'GET') {
+    const vapid = await ensureVapidKeys();
+    sendJson(res, 200, {
+      ok: true,
+      publicKey: vapid.publicKey,
+      configured: Boolean(vapid.publicKey)
     }, { 'Cache-Control': 'no-store' });
     return true;
   }
@@ -2711,10 +3024,17 @@ export async function handleStudioApiRequest(req, res) {
     }
     allLogs.sort((a, b) => Date.parse(b.created_at || '') - Date.parse(a.created_at || ''));
 
+    const pushSubscribedUsers = users.filter(u => (Number(u.push_devices_count) || 0) > 0).length;
+    const pushSubscribedDevices = users.reduce((acc, u) => acc + (Number(u.push_devices_count) || 0), 0);
+
     sendJson(res, 200, {
       ok: true,
       users,
-      logs: allLogs.slice(0, 120)
+      logs: allLogs.slice(0, 120),
+      pushStats: {
+        subscribedUsers: pushSubscribedUsers,
+        subscribedDevices: pushSubscribedDevices
+      }
     });
     return true;
   }
@@ -2874,6 +3194,41 @@ export async function handleStudioApiRequest(req, res) {
     await syncUserSubscriptionRowToSupabase(targetUserId, syncPayload);
 
     const row = buildMergedSubscriber(clerkPatch.data || targetUser, null);
+
+    // Best-effort background push alert to subscriber when Admin updates plan status or allots Free Trial
+    const updatedUserForPush = clerkPatch.data || { ...targetUser, public_metadata: nextMeta };
+    if (normalizeStoredPushSubscriptions(updatedUserForPush?.public_metadata?.pushSubscriptions).length > 0) {
+      let autoNotice = null;
+      if (isAllottingFreeTrial) {
+        autoNotice = {
+          id: `trial-allot-${Date.now().toString(36)}`,
+          title: '5 Free Trial Prompts Ready',
+          message: 'Studio Admin allotted a fresh 5-prompt Free Trial to your account. Open the studio to unlock with 21s ads.',
+          tone: 'gold',
+          actionType: 'explore_home'
+        };
+      } else if (body.plan_status === 'active' && nextTier !== 'free') {
+        autoNotice = {
+          id: `plan-active-${Date.now().toString(36)}`,
+          title: `${limits.name} Activated!`,
+          message: 'Your subscription payment is approved and ad-free prompt access is now live.',
+          tone: 'success',
+          actionType: 'open_plans'
+        };
+      } else if (body.plan_status === 'paused') {
+        autoNotice = {
+          id: `plan-paused-${Date.now().toString(36)}`,
+          title: 'Studio Access Paused',
+          message: 'Your subscription has been paused by Studio Admin. Tap to check your account status.',
+          tone: 'warning',
+          actionType: 'open_plans'
+        };
+      }
+      if (autoNotice) {
+        void dispatchWebPushToClerkUsers([updatedUserForPush], autoNotice);
+      }
+    }
+
     sendJson(res, 200, { ok: true, row });
     return true;
   }
@@ -3411,7 +3766,264 @@ export async function handleStudioApiRequest(req, res) {
     return true;
   }
 
-  // 15. Admin Studio Broadcast Announcements (Strictly yashrajart1999@gmail.com)
+  // 15. User Web Push Subscription Registration & Removal (Authenticated Clerk user)
+  if (pathname === '/api/push/subscribe' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const validSub = validateWebPushSubscription({
+      endpoint: body.subscription?.endpoint || body.endpoint,
+      keys: body.subscription?.keys || body.keys,
+      deviceLabel: body.deviceLabel || body.subscription?.deviceLabel
+    });
+    if (!validSub) {
+      sendJson(res, 400, { ok: false, error: 'Invalid Web Push subscription payload.' });
+      return true;
+    }
+    const currentMeta = (auth.user.public_metadata && typeof auth.user.public_metadata === 'object')
+      ? { ...auth.user.public_metadata }
+      : {};
+    const existing = normalizeStoredPushSubscriptions(currentMeta.pushSubscriptions);
+    const filtered = existing.filter(s => s.endpoint !== validSub.endpoint);
+    const nextSubs = [...filtered, validSub].slice(-6);
+
+    const clerkPatch = await clerkRequest(`/users/${encodeURIComponent(auth.user.id)}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        public_metadata: {
+          ...currentMeta,
+          pushSubscriptions: nextSubs
+        }
+      })
+    });
+    if (!clerkPatch.ok) {
+      sendJson(res, 500, { ok: false, error: 'Could not save device notification subscription.' });
+      return true;
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      deviceCount: nextSubs.length
+    });
+    return true;
+  }
+
+  if (pathname === '/api/push/unsubscribe' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const endpoint = String(body.endpoint || '').trim();
+    const clearAll = body.clearAll === true;
+    const currentMeta = (auth.user.public_metadata && typeof auth.user.public_metadata === 'object')
+      ? { ...auth.user.public_metadata }
+      : {};
+    const existing = normalizeStoredPushSubscriptions(currentMeta.pushSubscriptions);
+    const nextSubs = clearAll
+      ? []
+      : existing.filter(s => s.endpoint !== endpoint);
+
+    const clerkPatch = await clerkRequest(`/users/${encodeURIComponent(auth.user.id)}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        public_metadata: {
+          ...currentMeta,
+          pushSubscriptions: nextSubs
+        }
+      })
+    });
+    if (!clerkPatch.ok) {
+      sendJson(res, 500, { ok: false, error: 'Could not update device notification settings.' });
+      return true;
+    }
+    sendJson(res, 200, { ok: true, deviceCount: nextSubs.length });
+    return true;
+  }
+
+  // 15b. Unified Admin Custom Notification & Broadcast Sender (All / Tier / Specific User + Phone Web Push)
+  if (pathname === '/api/admin/notifications/send' && method === 'POST') {
+    if (!auth.isAdmin) {
+      sendJson(res, 403, { ok: false, error: 'Sending studio notices is restricted to Studio Admin' });
+      return true;
+    }
+    const body = await readJsonBody(req);
+    const title = cleanPlainStudioText(body.title, '', 64);
+    const message = cleanPlainStudioText(body.message, '', 240);
+    if (!title || !message) {
+      sendJson(res, 400, { ok: false, error: 'Please enter both a notice title and message.' });
+      return true;
+    }
+    const targetTypeRaw = String(body.targetType || 'all').trim().toLowerCase();
+    const targetType = ['all', 'tier', 'user'].includes(targetTypeRaw) ? targetTypeRaw : 'all';
+    const toneRaw = String(body.tone || 'gold').trim().toLowerCase();
+    const actionRaw = String(body.actionType || 'none').trim().toLowerCase();
+    const sendPush = body.sendPush !== false;
+    const tone = VALID_NOTIFICATION_TONES.has(toneRaw) ? toneRaw : 'gold';
+    const actionType = VALID_NOTIFICATION_ACTIONS.has(actionRaw) ? actionRaw : 'none';
+    const nowIso = new Date().toISOString();
+
+    if (targetType === 'user') {
+      const targetUserId = String(body.targetUserId || '').trim();
+      if (!targetUserId) {
+        sendJson(res, 400, { ok: false, error: 'Please select a subscriber to send this custom notice.' });
+        return true;
+      }
+      const userRes = await clerkRequest(`/users/${encodeURIComponent(targetUserId)}`);
+      if (!userRes.ok || !userRes.data?.id) {
+        sendJson(res, 404, { ok: false, error: 'Selected subscriber was not found.' });
+        return true;
+      }
+      const targetUser = userRes.data;
+      const targetMeta = (targetUser.public_metadata && typeof targetUser.public_metadata === 'object')
+        ? { ...targetUser.public_metadata }
+        : {};
+      const notice = {
+        id: `usr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+        title,
+        message,
+        tone,
+        actionType,
+        targetType: 'user',
+        createdAt: nowIso
+      };
+      const existingCustom = normalizeCustomNotificationsList(targetMeta.customNotifications);
+      const nextCustom = [notice, ...existingCustom].slice(0, 15);
+      const patchRes = await clerkRequest(`/users/${encodeURIComponent(targetUser.id)}/metadata`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          public_metadata: {
+            ...targetMeta,
+            customNotifications: nextCustom
+          }
+        })
+      });
+      if (!patchRes.ok) {
+        sendJson(res, 500, { ok: false, error: 'Failed to save custom notice to subscriber profile.' });
+        return true;
+      }
+      const pushStats = sendPush
+        ? await dispatchWebPushToClerkUsers([targetUser], notice)
+        : { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+
+      sendJson(res, 201, {
+        ok: true,
+        targetType: 'user',
+        recipientCount: 1,
+        recipientName: getClerkDisplayName(targetUser),
+        notice,
+        deviceCount: pushStats.attempted,
+        pushDelivered: pushStats.delivered,
+        pushFailed: pushStats.failed
+      });
+      return true;
+    }
+
+    const clerkUsersRes = await clerkRequest('/users?limit=100&order_by=-last_active_at');
+    const allUsers = clerkUsersRes.ok && Array.isArray(clerkUsersRes.data) ? clerkUsersRes.data : [];
+
+    if (targetType === 'tier') {
+      const targetTier = normalizePlanTier(body.targetTier || 'free');
+      const matchedUsers = allUsers.filter(u => {
+        if (isClerkRecordAdmin(u)) return false;
+        const uTier = normalizePlanTier(u?.public_metadata?.planTier || 'free');
+        return uTier === targetTier;
+      });
+      if (matchedUsers.length === 0) {
+        sendJson(res, 404, { ok: false, error: `No subscribers are currently on ${PLAN_LIMITS[targetTier]?.name || targetTier}.` });
+        return true;
+      }
+      const notice = {
+        id: `tier_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+        title,
+        message,
+        tone,
+        actionType,
+        targetType: 'tier',
+        createdAt: nowIso
+      };
+
+      const chunkSize = 8;
+      for (let i = 0; i < matchedUsers.length; i += chunkSize) {
+        const slice = matchedUsers.slice(i, i + chunkSize);
+        await Promise.all(
+          slice.map(u => {
+            const meta = (u.public_metadata && typeof u.public_metadata === 'object') ? { ...u.public_metadata } : {};
+            const nextCustom = [notice, ...normalizeCustomNotificationsList(meta.customNotifications)].slice(0, 15);
+            return clerkRequest(`/users/${encodeURIComponent(u.id)}/metadata`, {
+              method: 'PATCH',
+              body: JSON.stringify({ public_metadata: { ...meta, customNotifications: nextCustom } })
+            });
+          })
+        );
+      }
+
+      const pushStats = sendPush
+        ? await dispatchWebPushToClerkUsers(matchedUsers, notice)
+        : { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+
+      sendJson(res, 201, {
+        ok: true,
+        targetType: 'tier',
+        targetTier,
+        recipientCount: matchedUsers.length,
+        notice,
+        deviceCount: pushStats.attempted,
+        pushDelivered: pushStats.delivered,
+        pushFailed: pushStats.failed
+      });
+      return true;
+    }
+
+    // Global Broadcast ('all')
+    const currentMeta = (auth.user.public_metadata && typeof auth.user.public_metadata === 'object')
+      ? { ...auth.user.public_metadata }
+      : {};
+    const existingList = normalizeAnnouncementsList(currentMeta.studioAnnouncements);
+    const created = {
+      id: `ann_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+      title,
+      message,
+      tone,
+      actionType,
+      createdAt: nowIso
+    };
+    const nextList = [created, ...existingList].slice(0, 10);
+
+    const clerkPatch = await clerkRequest(`/users/${encodeURIComponent(auth.user.id)}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        public_metadata: {
+          ...currentMeta,
+          studioAnnouncements: nextList
+        }
+      })
+    });
+    if (!clerkPatch.ok) {
+      sendJson(res, 500, { ok: false, error: 'Failed to publish global studio notice.' });
+      return true;
+    }
+
+    cachedAdminDir = {
+      ...cachedAdminDir,
+      fetchedAt: Date.now(),
+      announcements: nextList
+    };
+
+    const pushRecipients = allUsers.filter(u => normalizeStoredPushSubscriptions(u?.public_metadata?.pushSubscriptions).length > 0);
+    const pushStats = sendPush
+      ? await dispatchWebPushToClerkUsers(pushRecipients, created)
+      : { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+
+    sendJson(res, 201, {
+      ok: true,
+      targetType: 'all',
+      recipientCount: allUsers.length,
+      announcement: created,
+      notice: created,
+      announcements: nextList,
+      deviceCount: pushStats.attempted,
+      pushDelivered: pushStats.delivered,
+      pushFailed: pushStats.failed
+    });
+    return true;
+  }
+
+  // 15c. Admin Studio Broadcast Announcements (Strictly yashrajart1999@gmail.com)
   if (pathname === '/api/admin/notifications/broadcast' && method === 'POST') {
     if (!auth.isAdmin) {
       sendJson(res, 403, { ok: false, error: 'Broadcast announcements are restricted to Studio Admin' });
@@ -3419,13 +4031,14 @@ export async function handleStudioApiRequest(req, res) {
     }
     const body = await readJsonBody(req);
     const title = cleanPlainStudioText(body.title, '', 64);
-    const message = cleanPlainStudioText(body.message, '', 200);
+    const message = cleanPlainStudioText(body.message, '', 240);
     if (!title || !message) {
       sendJson(res, 400, { ok: false, error: 'Please provide both a title and announcement message.' });
       return true;
     }
     const toneRaw = String(body.tone || 'gold').trim().toLowerCase();
     const actionRaw = String(body.actionType || 'none').trim().toLowerCase();
+    const sendPush = body.sendPush !== false;
 
     const currentMeta = (auth.user.public_metadata && typeof auth.user.public_metadata === 'object')
       ? { ...auth.user.public_metadata }
@@ -3439,7 +4052,7 @@ export async function handleStudioApiRequest(req, res) {
       actionType: VALID_NOTIFICATION_ACTIONS.has(actionRaw) ? actionRaw : 'none',
       createdAt: new Date().toISOString()
     };
-    const nextList = [created, ...existingList].slice(0, 8);
+    const nextList = [created, ...existingList].slice(0, 10);
 
     const clerkPatch = await clerkRequest(`/users/${encodeURIComponent(auth.user.id)}/metadata`, {
       method: 'PATCH',
@@ -3461,10 +4074,21 @@ export async function handleStudioApiRequest(req, res) {
       announcements: nextList
     };
 
+    let pushStats = { attempted: 0, delivered: 0, failed: 0 };
+    if (sendPush) {
+      const allUsersRes = await clerkRequest('/users?limit=100&order_by=-last_active_at');
+      const allUsers = allUsersRes.ok && Array.isArray(allUsersRes.data) ? allUsersRes.data : [];
+      const pushUsers = allUsers.filter(u => normalizeStoredPushSubscriptions(u?.public_metadata?.pushSubscriptions).length > 0);
+      pushStats = await dispatchWebPushToClerkUsers(pushUsers, created);
+    }
+
     sendJson(res, 201, {
       ok: true,
       announcement: created,
-      announcements: nextList
+      announcements: nextList,
+      deviceCount: pushStats.attempted,
+      pushDelivered: pushStats.delivered,
+      pushFailed: pushStats.failed
     });
     return true;
   }
@@ -3675,23 +4299,37 @@ export async function handleStudioApiRequest(req, res) {
       }
     }
 
+    const customNotices = normalizeCustomNotificationsList(currentMeta.customNotifications);
+    for (const notice of customNotices) {
+      const actionMeta = resolveNotificationActionMeta(notice.actionType);
+      notifications.push({
+        id: notice.id,
+        category: 'custom_notice',
+        tone: notice.tone,
+        title: notice.title,
+        message: notice.message,
+        actionType: actionMeta.actionType,
+        actionLabel: actionMeta.actionLabel,
+        createdAt: notice.createdAt
+      });
+    }
+
     const announcements = normalizeAnnouncementsList(adminDir.announcements);
     for (const ann of announcements) {
+      const actionMeta = resolveNotificationActionMeta(ann.actionType);
       notifications.push({
         id: ann.id,
         category: 'announcement',
         tone: ann.tone,
         title: ann.title,
         message: ann.message,
-        actionType: ann.actionType,
-        actionLabel: ann.actionType === 'open_plans'
-          ? 'View Plans'
-          : (ann.actionType === 'open_framing'
-            ? 'Framing Studio'
-            : (ann.actionType === 'explore_home' ? 'Explore Styles' : '')),
+        actionType: actionMeta.actionType,
+        actionLabel: actionMeta.actionLabel,
         createdAt: ann.createdAt
       });
     }
+
+    notifications.sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
 
     const enriched = notifications.map(item => ({
       ...item,

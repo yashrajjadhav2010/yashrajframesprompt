@@ -349,6 +349,13 @@
                 </button>
               </div>
             </div>
+            <div class="notif-push-banner" id="notifPushBanner">
+              <div class="notif-push-banner-copy">
+                <strong id="lblNotifPushTitle">Phone &amp; Lock Screen Alerts</strong>
+                <span id="lblNotifPushHint">Get alerts in your phone panel even when the app is closed</span>
+              </div>
+              <button type="button" class="notif-push-btn" id="btnNotifEnablePush">Enable</button>
+            </div>
             <div class="notif-pop-list" id="notificationsList">
               <div class="notif-empty-state">Sign in to view plan expiry alerts, swap reminders &amp; studio updates.</div>
             </div>
@@ -890,7 +897,10 @@
                       <strong id="adminInspName">—</strong>
                       <div class="admin-insp-email" id="adminInspEmail">—</div>
                     </div>
-                    <span class="admin-status-tag" id="adminInspStatusTag">Active</span>
+                    <div class="admin-insp-tag-col">
+                      <span class="admin-status-tag" id="adminInspStatusTag">Active</span>
+                      <span class="admin-insp-push-badge" id="adminInspPushBadge">0 push devices</span>
+                    </div>
                   </div>
                   <div class="admin-insp-metrics">
                     <div><span>Copied</span><strong id="adminInspCopies">0</strong></div>
@@ -946,6 +956,7 @@
                     <textarea id="adminInspNoteInput" rows="2" placeholder="e.g. Paid ₹499 via UPI on 15 Nov, approved till Dec"></textarea>
                     <div class="admin-insp-btn-row">
                       <button type="button" class="admin-btn-secondary" id="btnAdminSaveNote">Save Note</button>
+                      <button type="button" class="admin-btn-notice" id="btnAdminInspSendNotice" title="Send a custom notice and phone alert to this user">Send Notice</button>
                       <button type="button" class="admin-btn-trial" id="btnAdminInspAllotTrial" title="Allot 5 fresh ad-supported Free Trial prompts">Allot Trial</button>
                       <button type="button" class="admin-btn-approve" id="btnAdminInspApprove">Approve</button>
                       <button type="button" class="admin-btn-pause" id="btnAdminInspPause">Pause</button>
@@ -1123,21 +1134,51 @@
             </div>
           </div>
 
-          <!-- Studio Broadcast Alerts (Sends to All Users' Notification Bells) -->
+          <!-- Studio Custom Notices & Broadcasts (In-App Bell + Phone Web Push) -->
           <div class="admin-upi-section admin-broadcast-section" id="adminBroadcastSection">
             <div class="admin-panel-head">
               <div>
-                <h3>Studio Notification Broadcasts</h3>
-                <span class="admin-panel-sub">Publish festive discounts, new style drops, or maintenance notices directly to subscribers' Notification Bells</span>
+                <h3>Studio Custom Notices &amp; Push Alerts</h3>
+                <span class="admin-panel-sub">Send custom notices, festival deals, or personal reminders to subscribers' Notification Bells &amp; phone notification panels (even when the app is closed)</span>
               </div>
-              <span class="admin-badge-count-pill" id="lblAdminBroadcastCountPill">0 active</span>
+              <div class="admin-broadcast-pills">
+                <span class="admin-push-count-pill" id="lblAdminPushDevicesPill">0 push devices</span>
+                <span class="admin-badge-count-pill" id="lblAdminBroadcastCountPill">0 active</span>
+              </div>
             </div>
 
             <div class="admin-broadcast-grid">
               <div class="admin-upi-form">
+                <div class="admin-notice-target-row">
+                  <div class="admin-badge-field">
+                    <label for="selAdminNoticeTargetType">Send To</label>
+                    <select id="selAdminNoticeTargetType" class="admin-select">
+                      <option value="all">All Studio Members</option>
+                      <option value="user">Specific Subscriber</option>
+                      <option value="tier">Plan Tier Group</option>
+                    </select>
+                  </div>
+                  <div class="admin-badge-field" id="adminNoticeTargetUserWrap" style="display: none;">
+                    <label for="selAdminNoticeTargetUser">Select Subscriber</label>
+                    <select id="selAdminNoticeTargetUser" class="admin-select">
+                      <option value="">Choose a subscriber...</option>
+                    </select>
+                  </div>
+                  <div class="admin-badge-field" id="adminNoticeTargetTierWrap" style="display: none;">
+                    <label for="selAdminNoticeTargetTier">Select Plan Tier</label>
+                    <select id="selAdminNoticeTargetTier" class="admin-select">
+                      <option value="free">Free Trial (With Ads)</option>
+                      <option value="starter">Starter Plan (10 Prompts)</option>
+                      <option value="creator">Creator Plan (25 Prompts)</option>
+                      <option value="artist">Artist Plan (50 Prompts)</option>
+                      <option value="pro_elite">Pro Elite (All Access)</option>
+                    </select>
+                  </div>
+                </div>
+
                 <div class="admin-upi-inputs-row">
                   <div class="admin-badge-field">
-                    <label for="txtAdminBroadcastTitle">Alert Title (max 64 chars)</label>
+                    <label for="txtAdminBroadcastTitle">Notice Title (max 64 chars)</label>
                     <input type="text" id="txtAdminBroadcastTitle" class="admin-search-input admin-badge-text-input" maxlength="64" placeholder="e.g. New Royal Wedding Styles Live!" autocomplete="off" />
                   </div>
                   <div class="admin-badge-field">
@@ -1146,6 +1187,7 @@
                       <option value="explore_home">Explore Styles</option>
                       <option value="open_plans">View Plans</option>
                       <option value="open_framing">Framing Studio</option>
+                      <option value="open_orders">Shop Orders</option>
                       <option value="none">No Button (Notice Only)</option>
                     </select>
                   </div>
@@ -1153,11 +1195,11 @@
 
                 <div class="admin-upi-inputs-row">
                   <div class="admin-badge-field">
-                    <label for="txtAdminBroadcastMsg">Message (max 200 chars)</label>
-                    <input type="text" id="txtAdminBroadcastMsg" class="admin-search-input admin-badge-text-input" maxlength="200" placeholder="e.g. 12 fresh Cinematic Couple prompts added today — check the library!" autocomplete="off" />
+                    <label for="txtAdminBroadcastMsg">Custom Message (max 240 chars)</label>
+                    <input type="text" id="txtAdminBroadcastMsg" class="admin-search-input admin-badge-text-input" maxlength="240" placeholder="e.g. 12 fresh Cinematic Couple prompts added today — check the library!" autocomplete="off" />
                   </div>
                   <div class="admin-badge-field">
-                    <label for="selAdminBroadcastTone">Alert Style</label>
+                    <label for="selAdminBroadcastTone">Notice Style</label>
                     <select id="selAdminBroadcastTone" class="admin-select">
                       <option value="gold">Studio Gold</option>
                       <option value="info">Info Blue</option>
@@ -1167,9 +1209,14 @@
                   </div>
                 </div>
 
+                <label class="admin-ad-switch-label admin-notice-push-toggle">
+                  <input type="checkbox" id="chkAdminNoticeSendPush" checked />
+                  <span>Also pop OS / phone panel notification when user's app is closed</span>
+                </label>
+
                 <div class="admin-upi-actions-row">
-                  <button type="button" class="admin-btn-primary" id="btnAdminPublishBroadcast">Publish to Bell</button>
-                  <span class="admin-upi-status-text" id="lblAdminBroadcastStatus">Subscribers see published alerts in their Notification Bell automatically.</span>
+                  <button type="button" class="admin-btn-primary" id="btnAdminPublishBroadcast">Send Notice</button>
+                  <span class="admin-upi-status-text" id="lblAdminBroadcastStatus">Subscribers receive custom notices in their Bell &amp; enabled phone notification panels.</span>
                 </div>
               </div>
 
@@ -2410,6 +2457,17 @@
             <span class="mobile-sheet-count" id="mobSheetNotifCount">0</span>
           </button>
 
+          <button type="button" class="mobile-sheet-action-row" id="mobSheetPushRow">
+            <div class="mobile-sheet-icon icon-gold">
+              <svg style="width: 18px; height: 18px;"><use href="#icon-bell"></use></svg>
+            </div>
+            <div class="mobile-sheet-row-text">
+              <span class="mobile-sheet-row-title">Phone Panel Alerts</span>
+              <span class="mobile-sheet-row-sub" id="mobSheetPushSub">Pop notices on your phone even when app is closed</span>
+            </div>
+            <span class="mobile-sheet-count" id="mobSheetPushStatus">Off</span>
+          </button>
+
           <button type="button" class="mobile-sheet-action-row mobile-sheet-install-row" id="mobSheetInstallApp" style="display: none;">
             <div class="mobile-sheet-icon icon-gold">
               <svg style="width: 18px; height: 18px;"><use href="#icon-download"></use></svg>
@@ -2542,6 +2600,14 @@
                 Manage Prompts
               </button>
             </div>
+          </div>
+
+          <div class="account-push-bar" id="accountPushBar">
+            <div class="account-push-copy">
+              <strong>Phone &amp; Desktop Push Alerts</strong>
+              <span id="lblAccountPushStatus">Turn on OS notifications to receive studio notices even when this app is closed.</span>
+            </div>
+            <button type="button" class="btn-qr-action account-push-btn" id="btnAccountTogglePush">Enable Alerts</button>
           </div>
 
           <div class="account-sync-bar" id="accountSyncActionBar">

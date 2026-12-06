@@ -1,9 +1,185 @@
 /**
  * YASHRAJ FRAMES – AI STUDIO
- * Progressive Web App (PWA) Registration, Install Prompt & Connectivity Controller
+ * Progressive Web App (PWA) Registration, Install Prompt, Connectivity & Web Push Controller
  */
 
 import { registerSW } from 'virtual:pwa-register';
+
+let activeSwRegistration = null;
+
+function detectIosDevice() {
+  if (typeof window === 'undefined') return false;
+  const ua = (window.navigator.userAgent || '').toLowerCase();
+  return /iphone|ipad|ipod/.test(ua);
+}
+
+function detectStandaloneDisplay() {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true
+  );
+}
+
+export function isWebPushSupported() {
+  if (typeof window === 'undefined') return false;
+  return (
+    'Notification' in window &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window
+  );
+}
+
+export function needsIosHomeScreenForPush() {
+  return detectIosDevice() && !detectStandaloneDisplay();
+}
+
+export function getWebPushPermission() {
+  if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+  return window.Notification.permission || 'default';
+}
+
+export function detectPushDeviceLabel() {
+  if (typeof navigator === 'undefined') return 'Studio Device';
+  const ua = (navigator.userAgent || '').toLowerCase();
+  if (/iphone|ipad|ipod/.test(ua)) return 'iPhone / iPad PWA';
+  if (/android/.test(ua)) return 'Android Phone';
+  if (/macintosh|mac os x/.test(ua)) return 'Mac Desktop';
+  if (/windows/.test(ua)) return 'Windows PC';
+  if (/linux/.test(ua)) return 'Linux Desktop';
+  return 'Studio Browser';
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (String(base64String || '') + padding)
+    .replace(/-/g, '+')
+    .replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export async function getActiveSwRegistration(timeoutMs = 5000) {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  if (activeSwRegistration && activeSwRegistration.pushManager) {
+    return activeSwRegistration;
+  }
+  try {
+    const existing = await navigator.serviceWorker.getRegistration();
+    if (existing && existing.pushManager) {
+      activeSwRegistration = existing;
+      return existing;
+    }
+    const readyPromise = navigator.serviceWorker.ready;
+    const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs));
+    const reg = await Promise.race([readyPromise, timeoutPromise]);
+    if (reg && reg.pushManager) {
+      activeSwRegistration = reg;
+      return reg;
+    }
+  } catch (err) {
+    console.warn('Service worker registration lookup failed:', err);
+  }
+  return null;
+}
+
+export async function getExistingPushSubscription() {
+  if (!isWebPushSupported()) return null;
+  try {
+    const reg = await getActiveSwRegistration(3500);
+    if (!reg || !reg.pushManager) return null;
+    return await reg.pushManager.getSubscription();
+  } catch (err) {
+    console.warn('getExistingPushSubscription failed:', err);
+    return null;
+  }
+}
+
+export async function subscribeToWebPush(vapidPublicKey) {
+  if (needsIosHomeScreenForPush() && !isWebPushSupported()) {
+    return {
+      ok: false,
+      reason: 'ios_homescreen_required',
+      error: 'On iPhone/iPad, tap Share -> "Add to Home Screen" first, then open the installed app to turn on alerts.'
+    };
+  }
+  if (!isWebPushSupported()) {
+    return {
+      ok: false,
+      reason: 'unsupported',
+      error: 'Background push alerts are not supported in this browser.'
+    };
+  }
+  const cleanKey = String(vapidPublicKey || '').trim();
+  if (!cleanKey) {
+    return {
+      ok: false,
+      reason: 'missing_vapid',
+      error: 'Push notification key is unavailable right now.'
+    };
+  }
+
+  let permission = getWebPushPermission();
+  if (permission === 'default') {
+    permission = await window.Notification.requestPermission();
+  }
+  if (permission !== 'granted') {
+    return {
+      ok: false,
+      reason: 'permission_denied',
+      error: permission === 'denied'
+        ? 'Notifications are blocked in your browser site settings. Allow notifications and try again.'
+        : 'Notification permission was dismissed.'
+    };
+  }
+
+  const reg = await getActiveSwRegistration(6000);
+  if (!reg || !reg.pushManager) {
+    return {
+      ok: false,
+      reason: 'sw_unavailable',
+      error: 'Studio service worker is still initializing. Reload once and try again.'
+    };
+  }
+
+  try {
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(cleanKey)
+      });
+    }
+    return {
+      ok: true,
+      subscription: sub.toJSON(),
+      deviceLabel: detectPushDeviceLabel()
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: 'subscribe_failed',
+      error: err?.message || 'Unable to activate device push notifications.'
+    };
+  }
+}
+
+export async function unsubscribeFromWebPush() {
+  if (!isWebPushSupported()) return { ok: true, endpoint: '' };
+  try {
+    const sub = await getExistingPushSubscription();
+    if (!sub) return { ok: true, endpoint: '' };
+    const endpoint = sub.endpoint || '';
+    await sub.unsubscribe();
+    return { ok: true, endpoint };
+  } catch (err) {
+    return { ok: false, endpoint: '', error: err?.message || 'Failed to turn off push alerts' };
+  }
+}
 
 export function initPwaSupport(options = {}) {
   const {
@@ -12,7 +188,11 @@ export function initPwaSupport(options = {}) {
     iosGuideCloseBtn = null,
     iosGuideGotItBtn = null,
     offlineIndicator = null,
-    onToast = null
+    onToast = null,
+    onSwReady = null,
+    onPushReceived = null,
+    onNotificationClick = null,
+    onPushSubscriptionChanged = null
   } = options;
 
   let deferredPrompt = null;
@@ -20,16 +200,20 @@ export function initPwaSupport(options = {}) {
   let isIOS = false;
 
   if (typeof window !== 'undefined') {
-    isInstalled =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      window.navigator.standalone === true;
-
-    const ua = (window.navigator.userAgent || '').toLowerCase();
-    isIOS = /iphone|ipad|ipod/.test(ua);
+    isInstalled = detectStandaloneDisplay();
+    isIOS = detectIosDevice();
 
     try {
       registerSW({
         immediate: true,
+        onRegisteredSW(_swUrl, registration) {
+          if (registration) {
+            activeSwRegistration = registration;
+            if (typeof onSwReady === 'function') {
+              onSwReady(registration);
+            }
+          }
+        },
         onOfflineReady() {
           if (typeof onToast === 'function') {
             onToast('Yashraj Frames is ready for offline studio browsing');
@@ -41,6 +225,20 @@ export function initPwaSupport(options = {}) {
       });
     } catch (err) {
       console.warn('PWA SW setup error:', err);
+    }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        const msg = event?.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'STUDIO_PUSH_RECEIVED' && typeof onPushReceived === 'function') {
+          onPushReceived(msg);
+        } else if (msg.type === 'STUDIO_NOTIFICATION_CLICK' && typeof onNotificationClick === 'function') {
+          onNotificationClick(msg);
+        } else if (msg.type === 'STUDIO_PUSH_SUBSCRIPTION_CHANGED' && typeof onPushSubscriptionChanged === 'function') {
+          onPushSubscriptionChanged(msg);
+        }
+      });
     }
   }
 
@@ -165,6 +363,7 @@ export function initPwaSupport(options = {}) {
 
   return {
     triggerInstall,
+    openIosGuide,
     closeIosGuide,
     isInstalled: () => isInstalled,
     isInstallable: () => Boolean(deferredPrompt),

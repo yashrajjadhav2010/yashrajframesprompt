@@ -20,7 +20,16 @@ import {
   compressImageFileForCloud,
   isClerkAdminUser
 } from './src/lib/cloudSync.js';
-import { initPwaSupport } from './src/lib/pwa.js';
+import {
+  initPwaSupport,
+  isWebPushSupported,
+  needsIosHomeScreenForPush,
+  getWebPushPermission,
+  detectPushDeviceLabel,
+  getExistingPushSubscription,
+  subscribeToWebPush,
+  unsubscribeFromWebPush
+} from './src/lib/pwa.js';
 
 (function () {
   'use strict';
@@ -163,6 +172,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
     admin: {
       users: [],
       logs: [],
+      pushStats: { subscribedUsers: 0, subscribedDevices: 0 },
       selectedUserId: null,
       statusFilter: 'all',
       tierFilter: 'all',
@@ -253,6 +263,14 @@ import { initPwaSupport } from './src/lib/pwa.js';
       loading: false,
       open: false,
       lastFetchedAt: 0
+    },
+    push: {
+      supported: false,
+      permission: 'default',
+      subscribed: false,
+      endpoint: '',
+      loading: false,
+      syncedUserId: ''
     },
     pinComments: {
       pinId: '',
@@ -357,6 +375,9 @@ import { initPwaSupport } from './src/lib/pwa.js';
     mobSheetRecentCount: document.getElementById('mobSheetRecentCount'),
     mobSheetNotificationsRow: document.getElementById('mobSheetNotificationsRow'),
     mobSheetNotifCount: document.getElementById('mobSheetNotifCount'),
+    mobSheetPushRow: document.getElementById('mobSheetPushRow'),
+    mobSheetPushSub: document.getElementById('mobSheetPushSub'),
+    mobSheetPushStatus: document.getElementById('mobSheetPushStatus'),
 
     // Notification Bell & Popover Drawer
     notificationsAnchor: document.getElementById('notificationsAnchor'),
@@ -364,6 +385,10 @@ import { initPwaSupport } from './src/lib/pwa.js';
     badgeNotificationsCount: document.getElementById('badge-notifications-count'),
     notificationsPopover: document.getElementById('notificationsPopover'),
     lblNotifPopSub: document.getElementById('lblNotifPopSub'),
+    notifPushBanner: document.getElementById('notifPushBanner'),
+    lblNotifPushTitle: document.getElementById('lblNotifPushTitle'),
+    lblNotifPushHint: document.getElementById('lblNotifPushHint'),
+    btnNotifEnablePush: document.getElementById('btnNotifEnablePush'),
     btnMarkAllNotificationsRead: document.getElementById('btnMarkAllNotificationsRead'),
     btnCloseNotificationsPopover: document.getElementById('btnCloseNotificationsPopover'),
     notificationsList: document.getElementById('notificationsList'),
@@ -388,6 +413,9 @@ import { initPwaSupport } from './src/lib/pwa.js';
     lblUsageOrders: document.getElementById('lblUsageOrders'),
     lblUsageValidity: document.getElementById('lblUsageValidity'),
     lblSyncState: document.getElementById('lblSyncState'),
+    accountPushBar: document.getElementById('accountPushBar'),
+    lblAccountPushStatus: document.getElementById('lblAccountPushStatus'),
+    btnAccountTogglePush: document.getElementById('btnAccountTogglePush'),
     accountSyncActionBar: document.getElementById('accountSyncActionBar'),
     btnSyncLocalToCloud: document.getElementById('btnSyncLocalToCloud'),
     lblActivePlanCaption: document.getElementById('lblActivePlanCaption'),
@@ -673,6 +701,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
     adminInspName: document.getElementById('adminInspName'),
     adminInspEmail: document.getElementById('adminInspEmail'),
     adminInspStatusTag: document.getElementById('adminInspStatusTag'),
+    adminInspPushBadge: document.getElementById('adminInspPushBadge'),
     adminInspCopies: document.getElementById('adminInspCopies'),
     adminInspRedirects: document.getElementById('adminInspRedirects'),
     adminInspAssets: document.getElementById('adminInspAssets'),
@@ -693,6 +722,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
     btnAdminInspViewReceipt: document.getElementById('btnAdminInspViewReceipt'),
     adminInspNoteInput: document.getElementById('adminInspNoteInput'),
     btnAdminSaveNote: document.getElementById('btnAdminSaveNote'),
+    btnAdminInspSendNotice: document.getElementById('btnAdminInspSendNotice'),
     btnAdminInspAllotTrial: document.getElementById('btnAdminInspAllotTrial'),
     btnAdminInspApprove: document.getElementById('btnAdminInspApprove'),
     btnAdminInspPause: document.getElementById('btnAdminInspPause'),
@@ -745,11 +775,18 @@ import { initPwaSupport } from './src/lib/pwa.js';
     lblAdminAdPreviewSub: document.getElementById('lblAdminAdPreviewSub'),
     lblAdminAdPreviewCta: document.getElementById('lblAdminAdPreviewCta'),
     adminBroadcastSection: document.getElementById('adminBroadcastSection'),
+    lblAdminPushDevicesPill: document.getElementById('lblAdminPushDevicesPill'),
     lblAdminBroadcastCountPill: document.getElementById('lblAdminBroadcastCountPill'),
+    selAdminNoticeTargetType: document.getElementById('selAdminNoticeTargetType'),
+    adminNoticeTargetUserWrap: document.getElementById('adminNoticeTargetUserWrap'),
+    selAdminNoticeTargetUser: document.getElementById('selAdminNoticeTargetUser'),
+    adminNoticeTargetTierWrap: document.getElementById('adminNoticeTargetTierWrap'),
+    selAdminNoticeTargetTier: document.getElementById('selAdminNoticeTargetTier'),
     txtAdminBroadcastTitle: document.getElementById('txtAdminBroadcastTitle'),
     selAdminBroadcastAction: document.getElementById('selAdminBroadcastAction'),
     txtAdminBroadcastMsg: document.getElementById('txtAdminBroadcastMsg'),
     selAdminBroadcastTone: document.getElementById('selAdminBroadcastTone'),
+    chkAdminNoticeSendPush: document.getElementById('chkAdminNoticeSendPush'),
     btnAdminPublishBroadcast: document.getElementById('btnAdminPublishBroadcast'),
     lblAdminBroadcastStatus: document.getElementById('lblAdminBroadcastStatus'),
     adminBroadcastsList: document.getElementById('adminBroadcastsList'),
@@ -2907,11 +2944,14 @@ import { initPwaSupport } from './src/lib/pwa.js';
         state.notifications.items = [];
         state.notifications.unreadCount = 0;
         state.notifications.lastFetchedAt = 0;
+        state.push.syncedUserId = '';
         updateNotificationBadges();
+        updateWebPushUI();
         if (state.notifications.open) renderNotificationsPopover();
         void loadSharedStudioStyles({ reset: true });
       } else {
         void loadNotifications(true);
+        void refreshWebPushStatus({ syncToCloud: true });
       }
     },
     onAccessUnlocked: () => {
@@ -3663,6 +3703,207 @@ import { initPwaSupport } from './src/lib/pwa.js';
     openExternalUrl(`https://wa.me/${APPROVAL_WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`);
   }
 
+  function updateWebPushUI() {
+    const isSignedIn = typeof cloudSync !== 'undefined' && Boolean(cloudSync.user);
+    const iosNeedsInstall = needsIosHomeScreenForPush() && !isWebPushSupported();
+    const supported = isWebPushSupported();
+    const perm = state.push.permission || getWebPushPermission();
+    const isDenied = perm === 'denied';
+    const isSubscribed = Boolean(supported && perm === 'granted' && state.push.subscribed);
+    const loading = Boolean(state.push.loading);
+
+    // Bell Popover Banner
+    if (dom.notifPushBanner) {
+      dom.notifPushBanner.style.display = 'flex';
+    }
+    if (dom.lblNotifPushTitle) {
+      dom.lblNotifPushTitle.textContent = isSubscribed
+        ? 'Phone & Lock Screen Alerts Active'
+        : 'Phone & Lock Screen Alerts';
+    }
+    if (dom.lblNotifPushHint) {
+      if (loading) {
+        dom.lblNotifPushHint.textContent = 'Updating device alert settings...';
+      } else if (iosNeedsInstall) {
+        dom.lblNotifPushHint.textContent = 'iPhone/iPad: Add to Home Screen first to enable background alerts';
+      } else if (!supported) {
+        dom.lblNotifPushHint.textContent = 'Push alerts require Chrome, Edge, Android, or installed iOS PWA';
+      } else if (isDenied) {
+        dom.lblNotifPushHint.textContent = 'Blocked in browser site settings — allow Notifications to receive alerts';
+      } else if (isSubscribed) {
+        dom.lblNotifPushHint.textContent = 'This device receives pop-up notices even when the app is closed';
+      } else if (!isSignedIn) {
+        dom.lblNotifPushHint.textContent = 'Sign in & enable to receive notices on your phone panel';
+      } else {
+        dom.lblNotifPushHint.textContent = 'Get notices in your phone panel even when the app is closed';
+      }
+    }
+    if (dom.btnNotifEnablePush) {
+      dom.btnNotifEnablePush.disabled = loading || (!supported && !iosNeedsInstall);
+      dom.btnNotifEnablePush.classList.toggle('is-active', isSubscribed);
+      dom.btnNotifEnablePush.classList.toggle('is-blocked', isDenied);
+      if (loading) {
+        dom.btnNotifEnablePush.textContent = 'Working...';
+      } else if (iosNeedsInstall) {
+        dom.btnNotifEnablePush.textContent = 'How to Enable';
+      } else if (!supported) {
+        dom.btnNotifEnablePush.textContent = 'Unsupported';
+      } else if (isDenied) {
+        dom.btnNotifEnablePush.textContent = 'Blocked';
+      } else if (isSubscribed) {
+        dom.btnNotifEnablePush.textContent = 'Enabled';
+      } else {
+        dom.btnNotifEnablePush.textContent = 'Enable';
+      }
+    }
+
+    // Mobile Bottom Sheet Row
+    if (dom.mobSheetPushStatus) {
+      dom.mobSheetPushStatus.textContent = loading
+        ? '...'
+        : (isSubscribed ? 'On' : (isDenied ? 'Blocked' : (iosNeedsInstall ? 'Install' : 'Off')));
+    }
+    if (dom.mobSheetPushSub) {
+      dom.mobSheetPushSub.textContent = isSubscribed
+        ? 'Active — alerts pop in your phone panel even when closed'
+        : (iosNeedsInstall
+          ? 'Add to Home Screen on iPhone/iPad to receive background alerts'
+          : 'Pop notices on your phone even when app is closed');
+    }
+
+    // Account Modal Bar
+    if (dom.lblAccountPushStatus) {
+      if (iosNeedsInstall) {
+        dom.lblAccountPushStatus.textContent = 'On iPhone/iPad, tap Share -> Add to Home Screen first, then turn on background alerts.';
+      } else if (!supported) {
+        dom.lblAccountPushStatus.textContent = 'Background push notifications are not supported by this browser.';
+      } else if (isDenied) {
+        dom.lblAccountPushStatus.textContent = 'Notifications are currently blocked in your browser site permissions.';
+      } else if (isSubscribed) {
+        dom.lblAccountPushStatus.textContent = 'Enabled on this device — admin notices and updates appear even when closed.';
+      } else {
+        dom.lblAccountPushStatus.textContent = 'Turn on OS notifications to receive studio notices even when this app is closed.';
+      }
+    }
+    if (dom.btnAccountTogglePush) {
+      dom.btnAccountTogglePush.disabled = loading || (!supported && !iosNeedsInstall);
+      dom.btnAccountTogglePush.classList.toggle('is-active', isSubscribed);
+      dom.btnAccountTogglePush.textContent = loading
+        ? 'Working...'
+        : (isSubscribed ? 'Alerts On (Turn Off)' : (iosNeedsInstall ? 'iOS Setup Guide' : 'Enable Alerts'));
+    }
+  }
+
+  async function refreshWebPushStatus({ syncToCloud = true } = {}) {
+    const supported = isWebPushSupported();
+    state.push.supported = supported;
+    state.push.permission = getWebPushPermission();
+    if (!supported) {
+      state.push.subscribed = false;
+      state.push.endpoint = '';
+      updateWebPushUI();
+      return;
+    }
+
+    const existingSub = await getExistingPushSubscription();
+    state.push.subscribed = Boolean(existingSub && state.push.permission === 'granted');
+    state.push.endpoint = existingSub?.endpoint || '';
+    updateWebPushUI();
+
+    if (
+      syncToCloud &&
+      existingSub &&
+      state.push.permission === 'granted' &&
+      typeof cloudSync !== 'undefined' &&
+      cloudSync.user &&
+      state.push.syncedUserId !== cloudSync.user.id
+    ) {
+      const saveRes = await cloudSync.savePushSubscription(existingSub.toJSON(), detectPushDeviceLabel());
+      if (saveRes.ok) {
+        state.push.syncedUserId = cloudSync.user.id;
+      }
+    }
+  }
+
+  async function handleToggleWebPush() {
+    if (state.push.loading) return;
+
+    if (typeof cloudSync === 'undefined' || !cloudSync.user) {
+      setNotificationsPopoverOpen(false);
+      closeAccountPlanModal();
+      openClerkAuthModal('signIn');
+      showToast('Sign in first to enable phone & desktop push notifications');
+      return;
+    }
+
+    if (needsIosHomeScreenForPush() && !isWebPushSupported()) {
+      setNotificationsPopoverOpen(false);
+      closeAccountPlanModal();
+      if (dom.iosInstallGuideModal) dom.iosInstallGuideModal.classList.add('active');
+      showToast('Tap Share -> Add to Home Screen on iPhone/iPad first');
+      return;
+    }
+
+    if (!isWebPushSupported()) {
+      showToast('Background push notifications are not supported in this browser.');
+      return;
+    }
+
+    if (getWebPushPermission() === 'denied') {
+      showToast('Notifications are blocked in your browser site settings. Allow them and try again.');
+      updateWebPushUI();
+      return;
+    }
+
+    state.push.loading = true;
+    updateWebPushUI();
+
+    try {
+      if (state.push.subscribed) {
+        const unsubRes = await unsubscribeFromWebPush();
+        if (unsubRes.endpoint) {
+          await cloudSync.removePushSubscription(unsubRes.endpoint);
+        }
+        state.push.subscribed = false;
+        state.push.endpoint = '';
+        state.push.syncedUserId = '';
+        showToast('Background push alerts turned off on this device');
+        return;
+      }
+
+      const keyRes = await cloudSync.fetchVapidPublicKey();
+      if (!keyRes.ok || !keyRes.publicKey) {
+        showToast(keyRes.error || 'Notification server is not ready right now.');
+        return;
+      }
+
+      const subRes = await subscribeToWebPush(keyRes.publicKey);
+      if (!subRes.ok || !subRes.subscription) {
+        if (subRes.reason === 'ios_homescreen_required' && dom.iosInstallGuideModal) {
+          dom.iosInstallGuideModal.classList.add('active');
+        }
+        state.push.permission = getWebPushPermission();
+        showToast(subRes.error || 'Could not enable push notifications');
+        return;
+      }
+
+      const saveRes = await cloudSync.savePushSubscription(subRes.subscription, subRes.deviceLabel);
+      if (!saveRes.ok) {
+        showToast(saveRes.error || 'Could not save device notification subscription');
+        return;
+      }
+
+      state.push.permission = getWebPushPermission();
+      state.push.subscribed = true;
+      state.push.endpoint = subRes.subscription.endpoint || '';
+      state.push.syncedUserId = cloudSync.user.id;
+      showToast('Phone & desktop notifications enabled — alerts will pop even when app is closed!');
+    } finally {
+      state.push.loading = false;
+      updateWebPushUI();
+    }
+  }
+
   function updateNotificationBadges() {
     const count = Math.max(0, Number(state.notifications.unreadCount) || 0);
     if (dom.badgeNotificationsCount) {
@@ -3688,6 +3929,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
       dom.btnHeaderNotifications.classList.toggle('active', state.notifications.open);
     }
     if (state.notifications.open) {
+      updateWebPushUI();
       renderNotificationsPopover();
       void loadNotifications(true);
     }
@@ -7015,6 +7257,11 @@ Looking forward to welcoming you! Thank you.`);
             ? 'Expired'
             : (st === 'paused' ? 'Paused' : (inspTier === 'free' ? 'Ad Trial' : (st === 'pending' ? 'Pending' : 'Active')));
         }
+        if (dom.adminInspPushBadge) {
+          const pushDevices = Number(selectedUser.push_devices_count) || 0;
+          dom.adminInspPushBadge.textContent = `${pushDevices} push ${pushDevices === 1 ? 'device' : 'devices'}`;
+          dom.adminInspPushBadge.classList.toggle('is-ready', pushDevices > 0);
+        }
         if (dom.adminInspCopies) dom.adminInspCopies.textContent = String(Number(selectedUser.prompt_copy_count) || 0);
         if (dom.adminInspRedirects) dom.adminInspRedirects.textContent = String(Number(selectedUser.ai_redirect_count) || 0);
         if (dom.adminInspAssets) dom.adminInspAssets.textContent = `${selectedUser.customStyleCount || 0} / ${selectedUser.shopOrderCount || 0}`;
@@ -7459,9 +7706,43 @@ Looking forward to welcoming you! Thank you.`);
   function renderAdminBroadcastsSection() {
     if (!isAdminUser() || !dom.adminBroadcastSection) return;
     const list = Array.isArray(state.announcements) ? state.announcements : [];
+    const pushStats = state.admin.pushStats || { subscribedUsers: 0, subscribedDevices: 0 };
+    if (dom.lblAdminPushDevicesPill) {
+      const devCount = Number(pushStats.subscribedDevices) || 0;
+      const usrCount = Number(pushStats.subscribedUsers) || 0;
+      dom.lblAdminPushDevicesPill.textContent = devCount > 0
+        ? `${devCount} push ${devCount === 1 ? 'device' : 'devices'} (${usrCount} ${usrCount === 1 ? 'user' : 'users'})`
+        : '0 push devices yet';
+    }
     if (dom.lblAdminBroadcastCountPill) {
       dom.lblAdminBroadcastCountPill.textContent = `${list.length} active`;
     }
+
+    const targetType = dom.selAdminNoticeTargetType ? (dom.selAdminNoticeTargetType.value || 'all') : 'all';
+    if (dom.adminNoticeTargetUserWrap) {
+      dom.adminNoticeTargetUserWrap.style.display = targetType === 'user' ? 'flex' : 'none';
+    }
+    if (dom.adminNoticeTargetTierWrap) {
+      dom.adminNoticeTargetTierWrap.style.display = targetType === 'tier' ? 'flex' : 'none';
+    }
+    if (dom.selAdminNoticeTargetUser) {
+      const prevSelected = dom.selAdminNoticeTargetUser.value;
+      const users = Array.isArray(state.admin.users) ? state.admin.users : [];
+      const userOptions = users.map(u => {
+        const name = u.full_name || 'Studio Member';
+        const email = u.email || u.user_id;
+        const devCount = Number(u.push_devices_count) || 0;
+        const pushTag = devCount > 0 ? ` [${devCount} push]` : '';
+        return `<option value="${escapeHtml(u.user_id)}">${escapeHtml(`${name} (${email})${pushTag}`)}</option>`;
+      });
+      dom.selAdminNoticeTargetUser.innerHTML = '<option value="">Choose a subscriber...</option>' + userOptions.join('');
+      if (prevSelected && users.some(u => u.user_id === prevSelected)) {
+        dom.selAdminNoticeTargetUser.value = prevSelected;
+      } else if (state.admin.selectedUserId && users.some(u => u.user_id === state.admin.selectedUserId)) {
+        dom.selAdminNoticeTargetUser.value = state.admin.selectedUserId;
+      }
+    }
+
     if (!dom.adminBroadcastsList) return;
     if (list.length === 0) {
       dom.adminBroadcastsList.innerHTML = '<div class="admin-log-empty">No active broadcasts.</div>';
@@ -7481,45 +7762,85 @@ Looking forward to welcoming you! Thank you.`);
 
   async function handlePublishAdminBroadcast() {
     if (!isAdminUser()) return;
+    const targetType = dom.selAdminNoticeTargetType?.value || 'all';
+    const targetUserId = dom.selAdminNoticeTargetUser?.value || '';
+    const targetTier = dom.selAdminNoticeTargetTier?.value || 'free';
     const title = (dom.txtAdminBroadcastTitle?.value || '').trim();
     const message = (dom.txtAdminBroadcastMsg?.value || '').trim();
     const tone = dom.selAdminBroadcastTone?.value || 'gold';
     const actionType = dom.selAdminBroadcastAction?.value || 'explore_home';
+    const sendPush = dom.chkAdminNoticeSendPush ? dom.chkAdminNoticeSendPush.checked : true;
+
+    if (targetType === 'user' && !targetUserId) {
+      if (dom.lblAdminBroadcastStatus) {
+        dom.lblAdminBroadcastStatus.className = 'admin-upi-status-text is-error';
+        dom.lblAdminBroadcastStatus.textContent = 'Select a subscriber before sending a personal custom notice.';
+      }
+      showToast('Select a subscriber first.');
+      return;
+    }
+
     if (!title || !message) {
       if (dom.lblAdminBroadcastStatus) {
         dom.lblAdminBroadcastStatus.className = 'admin-upi-status-text is-error';
-        dom.lblAdminBroadcastStatus.textContent = 'Enter both a title and a message before publishing.';
+        dom.lblAdminBroadcastStatus.textContent = 'Enter both a notice title and custom message before sending.';
       }
-      showToast('Enter alert title and message.');
+      showToast('Enter notice title and message.');
       return;
     }
+
     if (dom.btnAdminPublishBroadcast) {
       dom.btnAdminPublishBroadcast.disabled = true;
-      dom.btnAdminPublishBroadcast.textContent = 'Publishing...';
+      dom.btnAdminPublishBroadcast.textContent = 'Sending...';
     }
-    const res = await cloudSync.sendAdminBroadcast({ title, message, tone, actionType });
+    const res = await cloudSync.sendAdminNotification({
+      targetType,
+      targetUserId,
+      targetTier,
+      title,
+      message,
+      tone,
+      actionType,
+      sendPush
+    });
     if (dom.btnAdminPublishBroadcast) {
       dom.btnAdminPublishBroadcast.disabled = false;
-      dom.btnAdminPublishBroadcast.textContent = 'Publish to Bell';
+      dom.btnAdminPublishBroadcast.textContent = 'Send Notice';
     }
     if (!res.ok) {
       if (dom.lblAdminBroadcastStatus) {
         dom.lblAdminBroadcastStatus.className = 'admin-upi-status-text is-error';
-        dom.lblAdminBroadcastStatus.textContent = res.error || 'Could not publish broadcast.';
+        dom.lblAdminBroadcastStatus.textContent = res.error || 'Could not send custom notice.';
       }
-      showToast(res.error || 'Could not publish broadcast.');
+      showToast(res.error || 'Could not send custom notice.');
       return;
     }
-    state.announcements = Array.isArray(res.announcements) ? res.announcements : state.announcements;
+
+    if (Array.isArray(res.announcements)) {
+      state.announcements = res.announcements;
+    }
     if (dom.txtAdminBroadcastTitle) dom.txtAdminBroadcastTitle.value = '';
     if (dom.txtAdminBroadcastMsg) dom.txtAdminBroadcastMsg.value = '';
+
+    const pushSummary = sendPush
+      ? (res.pushDelivered > 0
+        ? ` · ${res.pushDelivered} phone/desktop push alert${res.pushDelivered === 1 ? '' : 's'} delivered`
+        : ' · Saved to Bell (no opted-in push devices for this target yet)')
+      : ' · Saved to Notification Bell only';
+
+    const audienceLabel = targetType === 'user'
+      ? (res.recipientName || 'selected subscriber')
+      : (targetType === 'tier'
+        ? `${getPlanDisplayName(res.targetTier)} (${res.recipientCount} ${res.recipientCount === 1 ? 'member' : 'members'})`
+        : `all ${res.recipientCount} studio members`);
+
     if (dom.lblAdminBroadcastStatus) {
       dom.lblAdminBroadcastStatus.className = 'admin-upi-status-text is-ready';
-      dom.lblAdminBroadcastStatus.textContent = 'Published! All members now see this alert in their Notification Bell.';
+      dom.lblAdminBroadcastStatus.textContent = `Sent to ${audienceLabel}${pushSummary}.`;
     }
     renderAdminBroadcastsSection();
     void loadNotifications(true);
-    showToast('Studio announcement published to Notification Bell!');
+    showToast(`Notice sent to ${audienceLabel}!`);
   }
 
   async function handleDeleteAdminBroadcast(annId) {
@@ -7658,6 +7979,7 @@ Looking forward to welcoming you! Thank you.`);
     state.admin.error = null;
     state.admin.users = res.users || [];
     state.admin.logs = res.logs || [];
+    state.admin.pushStats = res.pushStats || { subscribedUsers: 0, subscribedDevices: 0 };
     state.admin.needsSqlMigration = Boolean(res.needsSqlMigration);
     state.admin.onlySelfVisible = Boolean(res.onlySelfVisible);
 
@@ -9887,6 +10209,11 @@ Looking forward to welcoming you! Thank you.`);
         showToast('Signed out from studio cloud');
       });
     }
+    if (dom.btnAccountTogglePush) {
+      dom.btnAccountTogglePush.addEventListener('click', () => {
+        void handleToggleWebPush();
+      });
+    }
     if (dom.btnSyncLocalToCloud) {
       dom.btnSyncLocalToCloud.addEventListener('click', async () => {
         if (!cloudSync.user || !cloudSync.supabase) {
@@ -10163,6 +10490,11 @@ Looking forward to welcoming you! Thank you.`);
         void handleSaveAdminAdCampaign({ resetStatsOnly: true });
       });
     }
+    if (dom.selAdminNoticeTargetType) {
+      dom.selAdminNoticeTargetType.addEventListener('change', () => {
+        renderAdminBroadcastsSection();
+      });
+    }
     if (dom.btnAdminPublishBroadcast) {
       dom.btnAdminPublishBroadcast.addEventListener('click', () => {
         void handlePublishAdminBroadcast();
@@ -10177,11 +10509,16 @@ Looking forward to welcoming you! Thank you.`);
       });
     }
 
-    // Header Notification Bell & Mobile Sheet Drawer Listeners
+    // Header Notification Bell, Push Opt-In & Mobile Sheet Drawer Listeners
     if (dom.btnHeaderNotifications) {
       dom.btnHeaderNotifications.addEventListener('click', (e) => {
         e.stopPropagation();
         setNotificationsPopoverOpen(!state.notifications.open);
+      });
+    }
+    if (dom.btnNotifEnablePush) {
+      dom.btnNotifEnablePush.addEventListener('click', () => {
+        void handleToggleWebPush();
       });
     }
     if (dom.btnCloseNotificationsPopover) {
@@ -10196,6 +10533,12 @@ Looking forward to welcoming you! Thank you.`);
       dom.mobSheetNotificationsRow.addEventListener('click', () => {
         closeMobileToolsSheet();
         setNotificationsPopoverOpen(true);
+      });
+    }
+    if (dom.mobSheetPushRow) {
+      dom.mobSheetPushRow.addEventListener('click', () => {
+        closeMobileToolsSheet();
+        void handleToggleWebPush();
       });
     }
     if (dom.notificationsList) {
@@ -10383,6 +10726,20 @@ Looking forward to welcoming you! Thank you.`);
         }
         renderAdminDashboard();
         showToast('Monthly prompt selection lock reset for subscriber');
+      });
+    }
+    if (dom.btnAdminInspSendNotice) {
+      dom.btnAdminInspSendNotice.addEventListener('click', () => {
+        if (!state.admin.selectedUserId || !dom.adminBroadcastSection) return;
+        if (dom.selAdminNoticeTargetType) dom.selAdminNoticeTargetType.value = 'user';
+        renderAdminBroadcastsSection();
+        if (dom.selAdminNoticeTargetUser) dom.selAdminNoticeTargetUser.value = state.admin.selectedUserId;
+        dom.adminBroadcastSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (dom.txtAdminBroadcastTitle) {
+          setTimeout(() => dom.txtAdminBroadcastTitle?.focus(), 220);
+        }
+        const selectedMember = state.admin.users.find(u => u.user_id === state.admin.selectedUserId);
+        showToast(`Compose custom notice for ${selectedMember?.full_name || 'subscriber'}`);
       });
     }
     if (dom.btnAdminInspAllotTrial) {
@@ -11316,9 +11673,27 @@ Looking forward to welcoming you! Thank you.`);
       iosGuideCloseBtn: dom.iosInstallCloseBtn,
       iosGuideGotItBtn: dom.btnIosInstallGotIt,
       offlineIndicator: dom.pwaOfflineIndicator,
-      onToast: showToast
+      onToast: showToast,
+      onSwReady: () => {
+        void refreshWebPushStatus({ syncToCloud: true });
+      },
+      onPushReceived: () => {
+        void loadNotifications(true);
+      },
+      onNotificationClick: (msg) => {
+        if (msg?.actionType && msg.actionType !== 'none') {
+          triggerNotificationAction(msg.notifId || '', msg.actionType);
+        } else {
+          setNotificationsPopoverOpen(true);
+        }
+      },
+      onPushSubscriptionChanged: () => {
+        state.push.syncedUserId = '';
+        void refreshWebPushStatus({ syncToCloud: true });
+      }
     });
     cloudSync.init();
+    void refreshWebPushStatus({ syncToCloud: true });
     void loadSharedStudioStyles();
     void loadUpiConfig();
     void loadAdCampaign();
@@ -11346,6 +11721,21 @@ Looking forward to welcoming you! Thank you.`);
     }
 
     const initialPinDeepLink = getPinIdFromUrl();
+    const initialParams = new URLSearchParams(window.location.search);
+    const initialNotifAction = initialParams.get('notifAction') || '';
+    const initialNotifId = initialParams.get('notifId') || '';
+    if (initialNotifAction) {
+      initialParams.delete('notifAction');
+      initialParams.delete('notifId');
+      const nextSearch = initialParams.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash || ''}`;
+      try {
+        window.history.replaceState(null, '', nextUrl);
+      } catch {
+        // ignore URL cleanup error
+      }
+    }
+
     const initialHash = window.location.hash.replace('#', '');
     if (['terms', 'privacy', 'contact'].includes(initialHash)) {
       switchView('home');
@@ -11358,6 +11748,8 @@ Looking forward to welcoming you! Thank you.`);
 
     if (initialPinDeepLink) {
       void openPinByDeepLink(initialPinDeepLink);
+    } else if (initialNotifAction) {
+      triggerNotificationAction(initialNotifId, initialNotifAction);
     }
   }
 

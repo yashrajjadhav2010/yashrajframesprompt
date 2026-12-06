@@ -1260,6 +1260,91 @@ export class StudioCloudSync {
     };
   }
 
+  async fetchVapidPublicKey() {
+    try {
+      const res = await fetch('/api/push/vapid-public-key', {
+        method: 'GET',
+        cache: 'no-store'
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok || !data?.publicKey) {
+        return { ok: false, publicKey: '', error: data?.error || 'Push notifications are not configured yet' };
+      }
+      return {
+        ok: true,
+        publicKey: String(data.publicKey),
+        configured: Boolean(data.configured)
+      };
+    } catch (err) {
+      return { ok: false, publicKey: '', error: err?.message || 'Unable to load notification key' };
+    }
+  }
+
+  async savePushSubscription(subscriptionJson, deviceLabel = '') {
+    if (!this.user) {
+      return { ok: false, error: 'Sign in first to enable phone & desktop push notifications' };
+    }
+    if (!subscriptionJson || !subscriptionJson.endpoint) {
+      return { ok: false, error: 'Invalid browser push subscription' };
+    }
+    const res = await this.apiFetch('/api/push/subscribe', {
+      method: 'POST',
+      body: {
+        subscription: subscriptionJson,
+        deviceLabel: String(deviceLabel || '')
+      }
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.data?.error || 'Failed to register device for push alerts' };
+    }
+    return {
+      ok: true,
+      deviceCount: Number(res.data?.deviceCount) || 1
+    };
+  }
+
+  async removePushSubscription(endpoint = '', clearAll = false) {
+    if (!this.user) return { ok: false };
+    const res = await this.apiFetch('/api/push/unsubscribe', {
+      method: 'POST',
+      body: {
+        endpoint: String(endpoint || ''),
+        clearAll: Boolean(clearAll)
+      }
+    });
+    return {
+      ok: Boolean(res.ok),
+      deviceCount: Number(res.data?.deviceCount) || 0,
+      error: res.data?.error || ''
+    };
+  }
+
+  async sendAdminNotification(payload = {}) {
+    if (!this.user || !this.isAdmin()) {
+      return { ok: false, error: 'Sending notices is restricted to Studio Admin' };
+    }
+    const res = await this.apiFetch('/api/admin/notifications/send', {
+      method: 'POST',
+      body: payload
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.data?.error || 'Failed to send custom studio notice' };
+    }
+    return {
+      ok: true,
+      targetType: res.data?.targetType || 'all',
+      targetTier: res.data?.targetTier || '',
+      recipientCount: Number(res.data?.recipientCount) || 0,
+      recipientName: res.data?.recipientName || '',
+      notice: res.data?.notice || null,
+      announcement: res.data?.announcement || null,
+      announcements: Array.isArray(res.data?.announcements) ? res.data.announcements : null,
+      deviceCount: Number(res.data?.deviceCount) || 0,
+      pushDelivered: Number(res.data?.pushDelivered) || 0,
+      pushFailed: Number(res.data?.pushFailed) || 0
+    };
+  }
+
   async fetchPinComments(pinId, { sort = 'top' } = {}) {
     const cleanId = String(pinId ?? '').trim();
     const cleanSort = String(sort || '').toLowerCase() === 'newest' ? 'newest' : 'top';
@@ -1790,6 +1875,10 @@ export class StudioCloudSync {
       ok: true,
       users: Array.isArray(res.data?.users) ? res.data.users : [],
       logs: Array.isArray(res.data?.logs) ? res.data.logs : [],
+      pushStats: {
+        subscribedUsers: Number(res.data?.pushStats?.subscribedUsers) || 0,
+        subscribedDevices: Number(res.data?.pushStats?.subscribedDevices) || 0
+      },
       needsSqlMigration: false,
       onlySelfVisible: false
     };
