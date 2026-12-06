@@ -227,6 +227,33 @@ import { initPwaSupport } from './src/lib/pwa.js';
       saving: false
     },
     proUpiUri: '',
+    adCampaign: {
+      enabled: true,
+      sponsorName: 'Yashraj Frames · Sponsored',
+      badgeText: 'STUDIO OFFER',
+      headline: 'Custom Royal Gold Portraits & Framing',
+      subtext: 'Send your photo on WhatsApp for 300 DPI canvas prints & museum framing.',
+      videoUrl: '/assets/prompts/yashrajframead.mp4',
+      ctaLabel: 'Book on WhatsApp',
+      ctaType: 'whatsapp',
+      ctaUrl: '',
+      whatsappMessage: 'Hi Yashraj Frames! I saw your studio offer during my Free Trial and want to know about custom framing & plans.',
+      updatedAt: null
+    },
+    adCampaignStats: {
+      impressions: 0,
+      clicks: 0,
+      lastEventAt: null
+    },
+    adCampaignSaving: false,
+    announcements: [],
+    notifications: {
+      items: [],
+      unreadCount: 0,
+      loading: false,
+      open: false,
+      lastFetchedAt: 0
+    },
     pinComments: {
       pinId: '',
       items: [],
@@ -328,6 +355,18 @@ import { initPwaSupport } from './src/lib/pwa.js';
     mobSheetAddStyle: document.getElementById('mobSheetAddStyle'),
     mobSheetHistory: document.getElementById('mobSheetHistory'),
     mobSheetRecentCount: document.getElementById('mobSheetRecentCount'),
+    mobSheetNotificationsRow: document.getElementById('mobSheetNotificationsRow'),
+    mobSheetNotifCount: document.getElementById('mobSheetNotifCount'),
+
+    // Notification Bell & Popover Drawer
+    notificationsAnchor: document.getElementById('notificationsAnchor'),
+    btnHeaderNotifications: document.getElementById('btnHeaderNotifications'),
+    badgeNotificationsCount: document.getElementById('badge-notifications-count'),
+    notificationsPopover: document.getElementById('notificationsPopover'),
+    lblNotifPopSub: document.getElementById('lblNotifPopSub'),
+    btnMarkAllNotificationsRead: document.getElementById('btnMarkAllNotificationsRead'),
+    btnCloseNotificationsPopover: document.getElementById('btnCloseNotificationsPopover'),
+    notificationsList: document.getElementById('notificationsList'),
 
     // Account, Cloud Sync & Subscription Modal
     accountPlanModal: document.getElementById('accountPlanModal'),
@@ -571,6 +610,11 @@ import { initPwaSupport } from './src/lib/pwa.js';
     btnAdGateContinueAction: document.getElementById('btnAdGateContinueAction'),
     linkAdGateOpenAi: document.getElementById('linkAdGateOpenAi'),
     btnAdGateDone: document.getElementById('btnAdGateDone'),
+    adGateOfferCard: document.getElementById('adGateOfferCard'),
+    lblAdGateOfferBadge: document.getElementById('lblAdGateOfferBadge'),
+    lblAdGateOfferHeadline: document.getElementById('lblAdGateOfferHeadline'),
+    lblAdGateOfferSubtext: document.getElementById('lblAdGateOfferSubtext'),
+    btnAdGateOfferCta: document.getElementById('btnAdGateOfferCta'),
 
     // Before / After Elements in Modal
     btnModalBeforeAfterToggle: document.getElementById('btnModalBeforeAfterToggle'),
@@ -674,6 +718,41 @@ import { initPwaSupport } from './src/lib/pwa.js';
     adminUpiPreviewCanvas: document.getElementById('adminUpiPreviewCanvas'),
     lblAdminUpiPreviewTitle: document.getElementById('lblAdminUpiPreviewTitle'),
     lblAdminUpiPreviewCaption: document.getElementById('lblAdminUpiPreviewCaption'),
+    adminAdCampaignSection: document.getElementById('adminAdCampaignSection'),
+    lblAdminAdCampaignStatsPill: document.getElementById('lblAdminAdCampaignStatsPill'),
+    chkAdminAdOfferEnabled: document.getElementById('chkAdminAdOfferEnabled'),
+    btnAdminResetAdStats: document.getElementById('btnAdminResetAdStats'),
+    txtAdminAdSponsor: document.getElementById('txtAdminAdSponsor'),
+    txtAdminAdBadge: document.getElementById('txtAdminAdBadge'),
+    txtAdminAdHeadline: document.getElementById('txtAdminAdHeadline'),
+    txtAdminAdSubtext: document.getElementById('txtAdminAdSubtext'),
+    txtAdminAdVideoUrl: document.getElementById('txtAdminAdVideoUrl'),
+    btnAdminAdUseDefaultVideo: document.getElementById('btnAdminAdUseDefaultVideo'),
+    txtAdminAdCtaLabel: document.getElementById('txtAdminAdCtaLabel'),
+    selAdminAdCtaType: document.getElementById('selAdminAdCtaType'),
+    adminAdWhatsappMsgGroup: document.getElementById('adminAdWhatsappMsgGroup'),
+    txtAdminAdWhatsappMsg: document.getElementById('txtAdminAdWhatsappMsg'),
+    adminAdCtaUrlGroup: document.getElementById('adminAdCtaUrlGroup'),
+    txtAdminAdCtaUrl: document.getElementById('txtAdminAdCtaUrl'),
+    btnAdminSaveAdCampaign: document.getElementById('btnAdminSaveAdCampaign'),
+    lblAdminAdCampaignStatus: document.getElementById('lblAdminAdCampaignStatus'),
+    lblAdminAdImpressions: document.getElementById('lblAdminAdImpressions'),
+    lblAdminAdClicks: document.getElementById('lblAdminAdClicks'),
+    lblAdminAdCtr: document.getElementById('lblAdminAdCtr'),
+    adminAdPreviewCard: document.getElementById('adminAdPreviewCard'),
+    lblAdminAdPreviewBadge: document.getElementById('lblAdminAdPreviewBadge'),
+    lblAdminAdPreviewHeadline: document.getElementById('lblAdminAdPreviewHeadline'),
+    lblAdminAdPreviewSub: document.getElementById('lblAdminAdPreviewSub'),
+    lblAdminAdPreviewCta: document.getElementById('lblAdminAdPreviewCta'),
+    adminBroadcastSection: document.getElementById('adminBroadcastSection'),
+    lblAdminBroadcastCountPill: document.getElementById('lblAdminBroadcastCountPill'),
+    txtAdminBroadcastTitle: document.getElementById('txtAdminBroadcastTitle'),
+    selAdminBroadcastAction: document.getElementById('selAdminBroadcastAction'),
+    txtAdminBroadcastMsg: document.getElementById('txtAdminBroadcastMsg'),
+    selAdminBroadcastTone: document.getElementById('selAdminBroadcastTone'),
+    btnAdminPublishBroadcast: document.getElementById('btnAdminPublishBroadcast'),
+    lblAdminBroadcastStatus: document.getElementById('lblAdminBroadcastStatus'),
+    adminBroadcastsList: document.getElementById('adminBroadcastsList'),
 
     // Framing Studio Elements
     fileCustomerPhotoInput: document.getElementById('fileCustomerPhotoInput'),
@@ -1904,8 +1983,13 @@ import { initPwaSupport } from './src/lib/pwa.js';
       state.adGate.resolvedUrl = '';
       state.adGate.resolvePromise = resolve;
 
+      const camp = state.adCampaign || {};
       const pinTitle = payload?.pin?.title || 'Studio Prompt';
       const targetApp = payload?.targetKey ? (AI_APPS[payload.targetKey] || AI_APPS.chatgpt) : null;
+      if (dom.adGateTitle) {
+        dom.adGateTitle.textContent = camp.sponsorName || 'Yashraj Frames · Sponsored';
+      }
+      renderAdGateOfferCard(camp);
       if (dom.lblAdGatePendingAction) {
         dom.lblAdGatePendingAction.textContent = payload?.actionType === 'ai_redirect'
           ? `Next: Launching ${targetApp?.name || 'AI App'} with "${pinTitle}"`
@@ -1927,7 +2011,18 @@ import { initPwaSupport } from './src/lib/pwa.js';
       dom.studioAdGateModal.classList.add('active');
       document.body.style.overflow = 'hidden';
 
+      if (typeof cloudSync !== 'undefined' && typeof cloudSync.trackAdCampaignEvent === 'function') {
+        void cloudSync.trackAdCampaignEvent('impression');
+      }
+      void loadAdCampaign().then((freshCamp) => {
+        if (state.adGate.active && !state.adGate.completed && freshCamp) {
+          if (dom.adGateTitle) dom.adGateTitle.textContent = freshCamp.sponsorName || 'Yashraj Frames · Sponsored';
+          renderAdGateOfferCard(freshCamp);
+        }
+      });
+
       if (dom.adGateVideo) {
+        applyAdGateVideoCampaignSource(camp.videoUrl);
         dom.adGateVideo.style.display = 'block';
         dom.adGateVideo.muted = false;
         dom.adGateVideo.volume = 1;
@@ -2809,12 +2904,20 @@ import { initPwaSupport } from './src/lib/pwa.js';
       }
       if (!user) {
         state.cloudStyles.page0Cache.clear();
+        state.notifications.items = [];
+        state.notifications.unreadCount = 0;
+        state.notifications.lastFetchedAt = 0;
+        updateNotificationBadges();
+        if (state.notifications.open) renderNotificationsPopover();
         void loadSharedStudioStyles({ reset: true });
+      } else {
+        void loadNotifications(true);
       }
     },
     onAccessUnlocked: () => {
       state.cloudStyles.page0Cache.clear();
       void loadSharedStudioStyles({ reset: true });
+      void loadNotifications(true);
     },
     onAuthSuccess: () => {
       closeClerkAuthModal();
@@ -3463,6 +3566,267 @@ import { initPwaSupport } from './src/lib/pwa.js';
       }
     }
     return state.upiConfig;
+  }
+
+  function sanitizeSafeClientUrl(raw, allowRelativeAssets = false) {
+    const clean = String(raw || '').trim().slice(0, 500);
+    if (!clean) return '';
+    const lower = clean.toLowerCase();
+    if (
+      lower.startsWith('javascript:') ||
+      lower.startsWith('data:') ||
+      lower.startsWith('vbscript:') ||
+      lower.startsWith('file:') ||
+      lower.startsWith('//')
+    ) {
+      return '';
+    }
+    if (allowRelativeAssets) {
+      if (clean.startsWith('/assets/') || clean.startsWith('assets/')) {
+        return clean.startsWith('/') ? clean : `/${clean}`;
+      }
+      if (clean === 'yashrajframead.mp4' || clean === '/yashrajframead.mp4') {
+        return '/assets/prompts/yashrajframead.mp4';
+      }
+    }
+    try {
+      const parsed = new URL(clean);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.toString();
+      }
+      return '';
+    } catch {
+      return '';
+    }
+  }
+
+  async function loadAdCampaign() {
+    if (typeof cloudSync === 'undefined' || typeof cloudSync.fetchAdCampaign !== 'function') return state.adCampaign;
+    const res = await cloudSync.fetchAdCampaign();
+    if (res?.campaign) {
+      state.adCampaign = { ...state.adCampaign, ...res.campaign };
+    }
+    return state.adCampaign;
+  }
+
+  function applyAdGateVideoCampaignSource(videoUrl) {
+    if (!dom.adGateVideo) return;
+    const targetSrc = sanitizeSafeClientUrl(videoUrl, true) || '/assets/prompts/yashrajframead.mp4';
+    if (dom.adGateVideo.dataset.activeCampaignSrc === targetSrc) return;
+    dom.adGateVideo.dataset.activeCampaignSrc = targetSrc;
+    const sources = dom.adGateVideo.querySelectorAll('source');
+    if (sources[0]) {
+      sources[0].setAttribute('src', targetSrc);
+    } else {
+      dom.adGateVideo.setAttribute('src', targetSrc);
+    }
+    try {
+      dom.adGateVideo.load();
+    } catch {}
+  }
+
+  function renderAdGateOfferCard(camp = state.adCampaign) {
+    if (!dom.adGateOfferCard) return;
+    const c = camp || {};
+    if (c.enabled === false) {
+      dom.adGateOfferCard.style.display = 'none';
+      return;
+    }
+    dom.adGateOfferCard.style.display = 'flex';
+    if (dom.lblAdGateOfferBadge) dom.lblAdGateOfferBadge.textContent = c.badgeText || 'STUDIO OFFER';
+    if (dom.lblAdGateOfferHeadline) dom.lblAdGateOfferHeadline.textContent = c.headline || 'Custom Royal Gold Portraits & Framing';
+    if (dom.lblAdGateOfferSubtext) dom.lblAdGateOfferSubtext.textContent = c.subtext || 'Send your photo on WhatsApp for 300 DPI canvas prints & museum framing.';
+    if (dom.btnAdGateOfferCta) dom.btnAdGateOfferCta.textContent = `${c.ctaLabel || 'Book on WhatsApp'} →`;
+  }
+
+  function handleAdGateOfferClick() {
+    const camp = state.adCampaign || {};
+    if (typeof cloudSync !== 'undefined' && typeof cloudSync.trackAdCampaignEvent === 'function') {
+      void cloudSync.trackAdCampaignEvent('click');
+    }
+    const ctaType = String(camp.ctaType || 'whatsapp').toLowerCase();
+    if (ctaType === 'plans') {
+      if (state.adGate.active) {
+        closeAdGateModal(true);
+      }
+      openAccountPlanModal();
+      return;
+    }
+    if (ctaType === 'url') {
+      const safeUrl = sanitizeSafeClientUrl(camp.ctaUrl, false);
+      if (safeUrl) {
+        openExternalUrl(safeUrl);
+        return;
+      }
+    }
+    const msg = camp.whatsappMessage || 'Hi Yashraj Frames! I saw your studio offer during my Free Trial and want to know about custom framing & plans.';
+    openExternalUrl(`https://wa.me/${APPROVAL_WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`);
+  }
+
+  function updateNotificationBadges() {
+    const count = Math.max(0, Number(state.notifications.unreadCount) || 0);
+    if (dom.badgeNotificationsCount) {
+      if (count > 0) {
+        dom.badgeNotificationsCount.textContent = count > 9 ? '9+' : String(count);
+        dom.badgeNotificationsCount.style.display = 'flex';
+      } else {
+        dom.badgeNotificationsCount.style.display = 'none';
+      }
+    }
+    if (dom.mobSheetNotifCount) {
+      dom.mobSheetNotifCount.textContent = String(count);
+    }
+  }
+
+  function setNotificationsPopoverOpen(nextOpen) {
+    state.notifications.open = Boolean(nextOpen);
+    if (dom.notificationsPopover) {
+      dom.notificationsPopover.style.display = state.notifications.open ? 'flex' : 'none';
+    }
+    if (dom.btnHeaderNotifications) {
+      dom.btnHeaderNotifications.setAttribute('aria-expanded', state.notifications.open ? 'true' : 'false');
+      dom.btnHeaderNotifications.classList.toggle('active', state.notifications.open);
+    }
+    if (state.notifications.open) {
+      renderNotificationsPopover();
+      void loadNotifications(true);
+    }
+  }
+
+  async function loadNotifications(force = false) {
+    if (typeof cloudSync === 'undefined' || !cloudSync.user) {
+      state.notifications.items = [];
+      state.notifications.unreadCount = 0;
+      updateNotificationBadges();
+      if (state.notifications.open) renderNotificationsPopover();
+      return;
+    }
+    const now = Date.now();
+    if (!force && now - (state.notifications.lastFetchedAt || 0) < 10000) {
+      return;
+    }
+    state.notifications.lastFetchedAt = now;
+    state.notifications.loading = state.notifications.items.length === 0;
+    if (state.notifications.open && state.notifications.loading) renderNotificationsPopover();
+
+    const res = await cloudSync.fetchNotifications();
+    state.notifications.loading = false;
+    if (res?.ok) {
+      state.notifications.items = Array.isArray(res.notifications) ? res.notifications : [];
+      state.notifications.unreadCount = Number(res.unreadCount) || 0;
+      updateNotificationBadges();
+    }
+    if (state.notifications.open) {
+      renderNotificationsPopover();
+    }
+  }
+
+  function renderNotificationsPopover() {
+    if (!dom.notificationsList) return;
+    const isSignedIn = typeof cloudSync !== 'undefined' && Boolean(cloudSync.user);
+    const items = Array.isArray(state.notifications.items) ? state.notifications.items : [];
+    const unreadCount = items.filter(n => !n.read).length;
+
+    if (dom.lblNotifPopSub) {
+      dom.lblNotifPopSub.textContent = isSignedIn
+        ? (unreadCount > 0 ? `${unreadCount} unread alert${unreadCount === 1 ? '' : 's'}` : 'All caught up')
+        : 'Sign in for renewal & studio alerts';
+    }
+    if (dom.btnMarkAllNotificationsRead) {
+      dom.btnMarkAllNotificationsRead.style.display = (isSignedIn && unreadCount > 0) ? 'inline-flex' : 'none';
+    }
+
+    if (!isSignedIn) {
+      dom.notificationsList.innerHTML = `
+        <div class="notif-empty-state">
+          <p style="margin: 0 0 10px;">Sign in to track plan expiry reminders, prompt swap windows &amp; studio announcements.</p>
+          <button type="button" class="notif-action-btn" data-notif-signin="1">Sign In Now</button>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.notifications.loading && items.length === 0) {
+      dom.notificationsList.innerHTML = '<div class="notif-empty-state">Checking your studio alerts...</div>';
+      return;
+    }
+
+    if (items.length === 0) {
+      dom.notificationsList.innerHTML = '<div class="notif-empty-state">You are all caught up! No renewal warnings or alerts right now.</div>';
+      return;
+    }
+
+    dom.notificationsList.innerHTML = items.map(item => {
+      const toneClass = ['danger', 'warning', 'success', 'info', 'gold'].includes(item.tone) ? `tone-${item.tone}` : 'tone-gold';
+      const actionBtn = (item.actionType && item.actionType !== 'none' && item.actionLabel)
+        ? `<button type="button" class="notif-action-btn" data-notif-action="${escapeHtml(item.actionType)}" data-notif-id="${escapeHtml(item.id)}">${escapeHtml(item.actionLabel)}</button>`
+        : '<span></span>';
+      const markReadBtn = !item.read
+        ? `<button type="button" class="notif-read-btn" data-notif-mark-read="${escapeHtml(item.id)}">Mark read</button>`
+        : '<span class="notif-item-time">Read</span>';
+
+      return `
+        <div class="notif-item ${toneClass}${item.read ? '' : ' is-unread'}">
+          <div class="notif-item-top">
+            <div class="notif-item-title-row">
+              ${item.read ? '' : '<span class="notif-unread-dot" aria-hidden="true"></span>'}
+              <span class="notif-item-title">${escapeHtml(item.title)}</span>
+            </div>
+            <span class="notif-item-time">${escapeHtml(formatRelativeTime(item.createdAt))}</span>
+          </div>
+          <p class="notif-item-msg">${escapeHtml(item.message)}</p>
+          <div class="notif-item-actions">
+            ${actionBtn}
+            ${markReadBtn}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function markSingleNotificationRead(notifId) {
+    if (!notifId || typeof cloudSync === 'undefined' || !cloudSync.user) return;
+    let changed = false;
+    state.notifications.items = state.notifications.items.map(item => {
+      if (item.id === notifId && !item.read) {
+        changed = true;
+        return { ...item, read: true };
+      }
+      return item;
+    });
+    if (changed) {
+      state.notifications.unreadCount = state.notifications.items.filter(i => !i.read).length;
+      updateNotificationBadges();
+      if (state.notifications.open) renderNotificationsPopover();
+    }
+    await cloudSync.markNotificationsRead(notifId);
+  }
+
+  async function handleMarkAllNotificationsRead() {
+    if (typeof cloudSync === 'undefined' || !cloudSync.user) return;
+    const unreadIds = state.notifications.items.filter(i => !i.read).map(i => i.id);
+    if (unreadIds.length === 0) return;
+    state.notifications.items = state.notifications.items.map(i => ({ ...i, read: true }));
+    state.notifications.unreadCount = 0;
+    updateNotificationBadges();
+    if (state.notifications.open) renderNotificationsPopover();
+    await cloudSync.markNotificationsRead(unreadIds);
+  }
+
+  function triggerNotificationAction(notifId, actionType) {
+    if (notifId) void markSingleNotificationRead(notifId);
+    setNotificationsPopoverOpen(false);
+    if (actionType === 'open_plans') {
+      openAccountPlanModal();
+    } else if (actionType === 'open_selection_picker') {
+      openSelectedPromptsPicker();
+    } else if (actionType === 'open_framing') {
+      switchView('framing');
+    } else if (actionType === 'open_orders') {
+      openShopOrdersModal();
+    } else if (actionType === 'explore_home') {
+      switchView('home');
+    }
   }
 
   async function handleCopyProUpiId() {
@@ -6834,6 +7198,13 @@ Looking forward to welcoming you! Thank you.`);
     renderAdminPinBadgesManager();
     const editingUpi = document.activeElement === dom.txtAdminUpiId || document.activeElement === dom.txtAdminUpiPayeeName;
     renderAdminUpiSettings(editingUpi);
+    const editingAdCampaign = Boolean(
+      dom.adminAdCampaignSection &&
+      document.activeElement &&
+      dom.adminAdCampaignSection.contains(document.activeElement)
+    );
+    renderAdminAdCampaignSection(editingAdCampaign);
+    renderAdminBroadcastsSection();
   }
 
   function renderAdminUpiSettings(preserveInputs = false) {
@@ -6940,6 +7311,230 @@ Looking forward to welcoming you! Thank you.`);
     showToast(state.upiConfig.configured ? `Studio UPI QR active (${state.upiConfig.upiId})` : 'Studio UPI QR cleared');
   }
 
+  function syncAdminAdCampaignDraftPreview() {
+    if (!dom.adminAdCampaignSection) return;
+    const enabled = dom.chkAdminAdOfferEnabled ? dom.chkAdminAdOfferEnabled.checked : true;
+    const badge = (dom.txtAdminAdBadge?.value ?? state.adCampaign.badgeText ?? 'STUDIO OFFER').trim() || 'STUDIO OFFER';
+    const headline = (dom.txtAdminAdHeadline?.value ?? state.adCampaign.headline ?? 'Custom Royal Gold Portraits & Framing').trim() || 'Custom Royal Gold Portraits & Framing';
+    const subtext = (dom.txtAdminAdSubtext?.value ?? state.adCampaign.subtext ?? '').trim();
+    const ctaLabel = (dom.txtAdminAdCtaLabel?.value ?? state.adCampaign.ctaLabel ?? 'Book on WhatsApp').trim() || 'Book on WhatsApp';
+    const ctaType = (dom.selAdminAdCtaType?.value || state.adCampaign.ctaType || 'whatsapp').toLowerCase();
+
+    if (dom.adminAdWhatsappMsgGroup) {
+      dom.adminAdWhatsappMsgGroup.style.display = ctaType === 'whatsapp' ? 'flex' : 'none';
+    }
+    if (dom.adminAdCtaUrlGroup) {
+      dom.adminAdCtaUrlGroup.style.display = ctaType === 'url' ? 'flex' : 'none';
+    }
+    if (dom.adminAdPreviewCard) {
+      dom.adminAdPreviewCard.classList.toggle('is-disabled', !enabled);
+    }
+    if (dom.lblAdminAdPreviewBadge) dom.lblAdminAdPreviewBadge.textContent = badge;
+    if (dom.lblAdminAdPreviewHeadline) dom.lblAdminAdPreviewHeadline.textContent = headline;
+    if (dom.lblAdminAdPreviewSub) dom.lblAdminAdPreviewSub.textContent = subtext || 'Offer subtext preview';
+    if (dom.lblAdminAdPreviewCta) dom.lblAdminAdPreviewCta.textContent = `${ctaLabel} →`;
+  }
+
+  function renderAdminAdCampaignSection(preserveInputs = false) {
+    if (!isAdminUser() || !dom.adminAdCampaignSection) return;
+    const camp = state.adCampaign || {};
+    const stats = state.adCampaignStats || { impressions: 0, clicks: 0 };
+    const views = Number(stats.impressions) || 0;
+    const clicks = Number(stats.clicks) || 0;
+    const ctr = views > 0 ? ((clicks / views) * 100).toFixed(1) : '0';
+
+    if (dom.lblAdminAdImpressions) dom.lblAdminAdImpressions.textContent = String(views);
+    if (dom.lblAdminAdClicks) dom.lblAdminAdClicks.textContent = String(clicks);
+    if (dom.lblAdminAdCtr) dom.lblAdminAdCtr.textContent = `${ctr}%`;
+    if (dom.lblAdminAdCampaignStatsPill) {
+      dom.lblAdminAdCampaignStatsPill.textContent = `${views} Views · ${clicks} Clicks · ${ctr}% CTR`;
+    }
+
+    if (!preserveInputs) {
+      if (dom.chkAdminAdOfferEnabled) dom.chkAdminAdOfferEnabled.checked = camp.enabled !== false;
+      if (dom.txtAdminAdSponsor) dom.txtAdminAdSponsor.value = camp.sponsorName || 'Yashraj Frames · Sponsored';
+      if (dom.txtAdminAdBadge) dom.txtAdminAdBadge.value = camp.badgeText || 'STUDIO OFFER';
+      if (dom.txtAdminAdHeadline) dom.txtAdminAdHeadline.value = camp.headline || 'Custom Royal Gold Portraits & Framing';
+      if (dom.txtAdminAdSubtext) dom.txtAdminAdSubtext.value = camp.subtext || '';
+      if (dom.txtAdminAdVideoUrl) dom.txtAdminAdVideoUrl.value = camp.videoUrl || '/assets/prompts/yashrajframead.mp4';
+      if (dom.txtAdminAdCtaLabel) dom.txtAdminAdCtaLabel.value = camp.ctaLabel || 'Book on WhatsApp';
+      if (dom.selAdminAdCtaType) dom.selAdminAdCtaType.value = camp.ctaType || 'whatsapp';
+      if (dom.txtAdminAdWhatsappMsg) dom.txtAdminAdWhatsappMsg.value = camp.whatsappMessage || '';
+      if (dom.txtAdminAdCtaUrl) dom.txtAdminAdCtaUrl.value = camp.ctaUrl || '';
+    }
+
+    if (dom.btnAdminSaveAdCampaign) {
+      dom.btnAdminSaveAdCampaign.disabled = Boolean(state.adCampaignSaving);
+      dom.btnAdminSaveAdCampaign.textContent = state.adCampaignSaving ? 'Saving...' : 'Save Ad Campaign';
+    }
+    syncAdminAdCampaignDraftPreview();
+  }
+
+  async function loadAdminAdCampaign() {
+    if (!isAdminUser() || typeof cloudSync === 'undefined') return;
+    const res = await cloudSync.fetchAdminAdCampaign();
+    if (!res.ok) return;
+    if (res.campaign) state.adCampaign = { ...state.adCampaign, ...res.campaign };
+    if (res.stats) state.adCampaignStats = { ...res.stats };
+    if (Array.isArray(res.announcements)) state.announcements = res.announcements;
+    if (state.currentView === 'admin') {
+      const editingAd = Boolean(
+        dom.adminAdCampaignSection &&
+        document.activeElement &&
+        dom.adminAdCampaignSection.contains(document.activeElement)
+      );
+      renderAdminAdCampaignSection(editingAd);
+      renderAdminBroadcastsSection();
+    }
+  }
+
+  async function handleSaveAdminAdCampaign({ resetStatsOnly = false } = {}) {
+    if (!isAdminUser() || state.adCampaignSaving) return;
+    const ctaType = (dom.selAdminAdCtaType?.value || 'whatsapp').toLowerCase();
+    const rawVideo = (dom.txtAdminAdVideoUrl?.value || '').trim();
+    const rawCtaUrl = (dom.txtAdminAdCtaUrl?.value || '').trim();
+
+    if (!resetStatsOnly) {
+      if (rawVideo && !sanitizeSafeClientUrl(rawVideo, true)) {
+        if (dom.lblAdminAdCampaignStatus) {
+          dom.lblAdminAdCampaignStatus.className = 'admin-upi-status-text is-error';
+          dom.lblAdminAdCampaignStatus.textContent = 'Video URL must be a valid https:// link or /assets/... file path.';
+        }
+        showToast('Enter a valid video URL or click Shop Video.');
+        return;
+      }
+      if (ctaType === 'url' && !sanitizeSafeClientUrl(rawCtaUrl, false)) {
+        if (dom.lblAdminAdCampaignStatus) {
+          dom.lblAdminAdCampaignStatus.className = 'admin-upi-status-text is-error';
+          dom.lblAdminAdCampaignStatus.textContent = 'Please enter a valid https:// destination URL.';
+        }
+        showToast('Please enter a valid https:// destination URL.');
+        return;
+      }
+    }
+
+    state.adCampaignSaving = true;
+    renderAdminAdCampaignSection(true);
+
+    const payload = resetStatsOnly
+      ? { resetStats: true, resetStatsOnly: true }
+      : {
+          enabled: dom.chkAdminAdOfferEnabled ? dom.chkAdminAdOfferEnabled.checked : true,
+          sponsorName: dom.txtAdminAdSponsor?.value || '',
+          badgeText: dom.txtAdminAdBadge?.value || '',
+          headline: dom.txtAdminAdHeadline?.value || '',
+          subtext: dom.txtAdminAdSubtext?.value || '',
+          videoUrl: rawVideo || '/assets/prompts/yashrajframead.mp4',
+          ctaLabel: dom.txtAdminAdCtaLabel?.value || '',
+          ctaType,
+          ctaUrl: ctaType === 'url' ? rawCtaUrl : '',
+          whatsappMessage: dom.txtAdminAdWhatsappMsg?.value || ''
+        };
+
+    const res = await cloudSync.saveAdminAdCampaign(payload);
+    state.adCampaignSaving = false;
+
+    if (!res.ok) {
+      if (dom.lblAdminAdCampaignStatus) {
+        dom.lblAdminAdCampaignStatus.className = 'admin-upi-status-text is-error';
+        dom.lblAdminAdCampaignStatus.textContent = res.error || 'Could not save ad campaign.';
+      }
+      renderAdminAdCampaignSection(true);
+      showToast(res.error || 'Could not save ad campaign.');
+      return;
+    }
+
+    if (res.campaign) state.adCampaign = { ...state.adCampaign, ...res.campaign };
+    if (res.stats) state.adCampaignStats = { ...res.stats };
+    if (dom.lblAdminAdCampaignStatus) {
+      dom.lblAdminAdCampaignStatus.className = 'admin-upi-status-text is-ready';
+      dom.lblAdminAdCampaignStatus.textContent = resetStatsOnly
+        ? 'Ad view & click counters reset to zero.'
+        : 'Campaign saved globally! All Free Trial viewers see this offer inside the 21s ad.';
+    }
+    renderAdminAdCampaignSection(false);
+    showToast(resetStatsOnly ? 'Ad metrics reset' : 'Free Trial Ad Campaign saved!');
+  }
+
+  function renderAdminBroadcastsSection() {
+    if (!isAdminUser() || !dom.adminBroadcastSection) return;
+    const list = Array.isArray(state.announcements) ? state.announcements : [];
+    if (dom.lblAdminBroadcastCountPill) {
+      dom.lblAdminBroadcastCountPill.textContent = `${list.length} active`;
+    }
+    if (!dom.adminBroadcastsList) return;
+    if (list.length === 0) {
+      dom.adminBroadcastsList.innerHTML = '<div class="admin-log-empty">No active broadcasts.</div>';
+      return;
+    }
+    dom.adminBroadcastsList.innerHTML = list.map(ann => `
+      <div class="admin-broadcast-item">
+        <div class="admin-broadcast-item-copy">
+          <strong>${escapeHtml(ann.title)}</strong>
+          <span>${escapeHtml(ann.message)}</span>
+          <small>${escapeHtml(formatRelativeTime(ann.createdAt))} · ${escapeHtml(ann.actionType || 'none')}</small>
+        </div>
+        <button type="button" class="admin-btn-secondary admin-btn-xs" data-admin-del-broadcast="${escapeHtml(ann.id)}">Remove</button>
+      </div>
+    `).join('');
+  }
+
+  async function handlePublishAdminBroadcast() {
+    if (!isAdminUser()) return;
+    const title = (dom.txtAdminBroadcastTitle?.value || '').trim();
+    const message = (dom.txtAdminBroadcastMsg?.value || '').trim();
+    const tone = dom.selAdminBroadcastTone?.value || 'gold';
+    const actionType = dom.selAdminBroadcastAction?.value || 'explore_home';
+    if (!title || !message) {
+      if (dom.lblAdminBroadcastStatus) {
+        dom.lblAdminBroadcastStatus.className = 'admin-upi-status-text is-error';
+        dom.lblAdminBroadcastStatus.textContent = 'Enter both a title and a message before publishing.';
+      }
+      showToast('Enter alert title and message.');
+      return;
+    }
+    if (dom.btnAdminPublishBroadcast) {
+      dom.btnAdminPublishBroadcast.disabled = true;
+      dom.btnAdminPublishBroadcast.textContent = 'Publishing...';
+    }
+    const res = await cloudSync.sendAdminBroadcast({ title, message, tone, actionType });
+    if (dom.btnAdminPublishBroadcast) {
+      dom.btnAdminPublishBroadcast.disabled = false;
+      dom.btnAdminPublishBroadcast.textContent = 'Publish to Bell';
+    }
+    if (!res.ok) {
+      if (dom.lblAdminBroadcastStatus) {
+        dom.lblAdminBroadcastStatus.className = 'admin-upi-status-text is-error';
+        dom.lblAdminBroadcastStatus.textContent = res.error || 'Could not publish broadcast.';
+      }
+      showToast(res.error || 'Could not publish broadcast.');
+      return;
+    }
+    state.announcements = Array.isArray(res.announcements) ? res.announcements : state.announcements;
+    if (dom.txtAdminBroadcastTitle) dom.txtAdminBroadcastTitle.value = '';
+    if (dom.txtAdminBroadcastMsg) dom.txtAdminBroadcastMsg.value = '';
+    if (dom.lblAdminBroadcastStatus) {
+      dom.lblAdminBroadcastStatus.className = 'admin-upi-status-text is-ready';
+      dom.lblAdminBroadcastStatus.textContent = 'Published! All members now see this alert in their Notification Bell.';
+    }
+    renderAdminBroadcastsSection();
+    void loadNotifications(true);
+    showToast('Studio announcement published to Notification Bell!');
+  }
+
+  async function handleDeleteAdminBroadcast(annId) {
+    if (!isAdminUser() || !annId) return;
+    const res = await cloudSync.deleteAdminBroadcast(annId);
+    if (!res.ok) {
+      showToast(res.error || 'Failed to remove announcement');
+      return;
+    }
+    state.announcements = Array.isArray(res.announcements) ? res.announcements : [];
+    renderAdminBroadcastsSection();
+    void loadNotifications(true);
+    showToast('Announcement removed');
+  }
+
   function renderAdminPinBadgesManager() {
     if (!isAdminUser()) return;
     const allPins = getAllPrompts();
@@ -7039,6 +7634,7 @@ Looking forward to welcoming you! Thank you.`);
       }
     });
     void loadUpiConfig();
+    void loadAdminAdCampaign();
 
     let res;
     try {
@@ -9535,6 +10131,101 @@ Looking forward to welcoming you! Thank you.`);
         void handleSaveAdminUpiConfig({ clear: true });
       });
     }
+    [
+      dom.chkAdminAdOfferEnabled,
+      dom.txtAdminAdSponsor,
+      dom.txtAdminAdBadge,
+      dom.txtAdminAdHeadline,
+      dom.txtAdminAdSubtext,
+      dom.txtAdminAdCtaLabel,
+      dom.selAdminAdCtaType
+    ].forEach((el) => {
+      if (el) {
+        el.addEventListener('input', syncAdminAdCampaignDraftPreview);
+        el.addEventListener('change', syncAdminAdCampaignDraftPreview);
+      }
+    });
+    if (dom.btnAdminAdUseDefaultVideo) {
+      dom.btnAdminAdUseDefaultVideo.addEventListener('click', () => {
+        if (dom.txtAdminAdVideoUrl) {
+          dom.txtAdminAdVideoUrl.value = '/assets/prompts/yashrajframead.mp4';
+          showToast('Reset to shop showcase video');
+        }
+      });
+    }
+    if (dom.btnAdminSaveAdCampaign) {
+      dom.btnAdminSaveAdCampaign.addEventListener('click', () => {
+        void handleSaveAdminAdCampaign({ resetStatsOnly: false });
+      });
+    }
+    if (dom.btnAdminResetAdStats) {
+      dom.btnAdminResetAdStats.addEventListener('click', () => {
+        void handleSaveAdminAdCampaign({ resetStatsOnly: true });
+      });
+    }
+    if (dom.btnAdminPublishBroadcast) {
+      dom.btnAdminPublishBroadcast.addEventListener('click', () => {
+        void handlePublishAdminBroadcast();
+      });
+    }
+    if (dom.adminBroadcastsList) {
+      dom.adminBroadcastsList.addEventListener('click', (e) => {
+        const delBtn = e.target.closest('[data-admin-del-broadcast]');
+        if (delBtn) {
+          void handleDeleteAdminBroadcast(delBtn.getAttribute('data-admin-del-broadcast'));
+        }
+      });
+    }
+
+    // Header Notification Bell & Mobile Sheet Drawer Listeners
+    if (dom.btnHeaderNotifications) {
+      dom.btnHeaderNotifications.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setNotificationsPopoverOpen(!state.notifications.open);
+      });
+    }
+    if (dom.btnCloseNotificationsPopover) {
+      dom.btnCloseNotificationsPopover.addEventListener('click', () => setNotificationsPopoverOpen(false));
+    }
+    if (dom.btnMarkAllNotificationsRead) {
+      dom.btnMarkAllNotificationsRead.addEventListener('click', () => {
+        void handleMarkAllNotificationsRead();
+      });
+    }
+    if (dom.mobSheetNotificationsRow) {
+      dom.mobSheetNotificationsRow.addEventListener('click', () => {
+        closeMobileToolsSheet();
+        setNotificationsPopoverOpen(true);
+      });
+    }
+    if (dom.notificationsList) {
+      dom.notificationsList.addEventListener('click', (e) => {
+        const signInBtn = e.target.closest('[data-notif-signin]');
+        if (signInBtn) {
+          setNotificationsPopoverOpen(false);
+          openClerkAuthModal('signIn');
+          return;
+        }
+        const actionBtn = e.target.closest('[data-notif-action]');
+        if (actionBtn) {
+          triggerNotificationAction(
+            actionBtn.getAttribute('data-notif-id') || '',
+            actionBtn.getAttribute('data-notif-action') || ''
+          );
+          return;
+        }
+        const readBtn = e.target.closest('[data-notif-mark-read]');
+        if (readBtn) {
+          void markSingleNotificationRead(readBtn.getAttribute('data-notif-mark-read') || '');
+        }
+      });
+    }
+    document.addEventListener('click', (e) => {
+      if (!state.notifications.open) return;
+      if (dom.notificationsAnchor && dom.notificationsAnchor.contains(e.target)) return;
+      if (dom.mobSheetNotificationsRow && dom.mobSheetNotificationsRow.contains(e.target)) return;
+      setNotificationsPopoverOpen(false);
+    });
     if (dom.btnAdminInspViewReceipt) {
       dom.btnAdminInspViewReceipt.addEventListener('click', () => {
         if (state.adminReceiptObjectUrl) openLightbox(state.adminReceiptObjectUrl);
@@ -9593,7 +10284,9 @@ Looking forward to welcoming you! Thank you.`);
     window.addEventListener('focus', () => {
       if (typeof cloudSync !== 'undefined' && cloudSync.user) {
         cloudSync.refreshSubscriptionFromServer();
+        void loadNotifications(false);
       }
+      void loadAdCampaign();
     });
     if (dom.adminSearchInput) {
       dom.adminSearchInput.addEventListener('input', (e) => {
@@ -10319,6 +11012,9 @@ Looking forward to welcoming you! Thank you.`);
         if (state.adGate.completed) closeAdGateModal(true);
       });
     }
+    if (dom.btnAdGateOfferCta) {
+      dom.btnAdGateOfferCta.addEventListener('click', handleAdGateOfferClick);
+    }
 
     // Mobile Modal Sticky Dock Handlers
     if (dom.btnMobModalFrame && dom.btnModalViewInFrame) {
@@ -10542,7 +11238,8 @@ Looking forward to welcoming you! Thank you.`);
           if (state.adGate.completed) closeAdGateModal(true);
           return;
         }
-        if (dom.studioLegalModal && dom.studioLegalModal.classList.contains('active')) closeStudioLegalModal();
+        if (state.notifications.open) setNotificationsPopoverOpen(false);
+        else if (dom.studioLegalModal && dom.studioLegalModal.classList.contains('active')) closeStudioLegalModal();
         else if (dom.iosInstallGuideModal && dom.iosInstallGuideModal.classList.contains('active')) dom.iosInstallGuideModal.classList.remove('active');
         else if (dom.mobileToolsSheet && dom.mobileToolsSheet.classList.contains('active')) closeMobileToolsSheet();
         else if (dom.proPaymentProofModal && dom.proPaymentProofModal.classList.contains('active')) closeProPaymentProofModal();
@@ -10624,6 +11321,8 @@ Looking forward to welcoming you! Thank you.`);
     cloudSync.init();
     void loadSharedStudioStyles();
     void loadUpiConfig();
+    void loadAdCampaign();
+    void loadNotifications(true);
 
     // Auto-lock access immediately if a timed validity period expires mid-session
     setInterval(() => {

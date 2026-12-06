@@ -234,6 +234,14 @@
         <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
         <path d="M8 16H3v5"/>
       </symbol>
+      <symbol id="icon-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
+        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+      </symbol>
+      <symbol id="icon-megaphone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m3 11 18-5v12L3 14v-3z"/>
+        <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>
+      </symbol>
     </svg>
 
     <!-- PINTEREST TOP BAR -->
@@ -321,6 +329,32 @@
           <svg style="width: 20px; height: 20px;"><use href="#icon-heart"></use></svg>
           <span class="round-badge" id="badge-saved-count" style="display: none;">0</span>
         </button>
+
+        <!-- Notification Bell & Renewal Alerts Drawer -->
+        <div class="notifications-anchor" id="notificationsAnchor">
+          <button type="button" class="icon-btn-round" id="btnHeaderNotifications" title="Notifications &amp; Renewal Alerts" aria-label="Notifications" aria-expanded="false">
+            <svg style="width: 20px; height: 20px;"><use href="#icon-bell"></use></svg>
+            <span class="round-badge" id="badge-notifications-count" style="display: none;">0</span>
+          </button>
+          <div class="notifications-popover" id="notificationsPopover" role="dialog" aria-label="Studio Notifications" style="display: none;">
+            <div class="notif-pop-head">
+              <div>
+                <strong>Studio Alerts</strong>
+                <span class="notif-pop-sub" id="lblNotifPopSub">Plan &amp; studio updates</span>
+              </div>
+              <div class="notif-pop-head-actions">
+                <button type="button" class="notif-mark-all-btn" id="btnMarkAllNotificationsRead" style="display: none;">Mark all read</button>
+                <button type="button" class="notif-close-btn" id="btnCloseNotificationsPopover" aria-label="Close Notifications">
+                  <svg style="width: 15px; height: 15px;"><use href="#icon-close"></use></svg>
+                </button>
+              </div>
+            </div>
+            <div class="notif-pop-list" id="notificationsList">
+              <div class="notif-empty-state">Sign in to view plan expiry alerts, swap reminders &amp; studio updates.</div>
+            </div>
+          </div>
+        </div>
+
         <button class="icon-btn-round mobile-tools-trigger-btn" id="btnMobileToolsTrigger" title="Studio Tools &amp; Shop Menu" aria-label="Open Studio Tools &amp; Shop Menu">
           <svg style="width: 20px; height: 20px;"><use href="#icon-sliders"></use></svg>
           <span class="round-badge" id="badge-mobile-tools" style="display: none;">0</span>
@@ -974,6 +1008,173 @@
                   <strong id="lblAdminUpiPreviewTitle">Live Sample QR · ₹49</strong>
                   <span id="lblAdminUpiPreviewCaption">Preview updates live as you type your UPI ID</span>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Free Trial Ad Campaign Manager (Clickable Offers Inside the 21s Ad) -->
+          <div class="admin-upi-section admin-ad-campaign-section" id="adminAdCampaignSection">
+            <div class="admin-panel-head">
+              <div>
+                <h3>Free Trial Ad Campaign Manager</h3>
+                <span class="admin-panel-sub">Customize the video showcase &amp; clickable offer card shown inside the 21-second Free Trial ad</span>
+              </div>
+              <span class="admin-badge-count-pill" id="lblAdminAdCampaignStatsPill">0 Views · 0 Clicks · 0% CTR</span>
+            </div>
+
+            <div class="admin-ad-campaign-grid">
+              <div class="admin-upi-form">
+                <div class="admin-ad-toggle-row">
+                  <label class="admin-ad-switch-label" for="chkAdminAdOfferEnabled">
+                    <input type="checkbox" id="chkAdminAdOfferEnabled" checked />
+                    <span>Show clickable offer card during Free Trial ads</span>
+                  </label>
+                  <button type="button" class="admin-btn-secondary admin-btn-xs" id="btnAdminResetAdStats">Reset Counters</button>
+                </div>
+
+                <div class="admin-upi-inputs-row">
+                  <div class="admin-badge-field">
+                    <label for="txtAdminAdSponsor">Top Ad Sponsor Label (max 40 chars)</label>
+                    <input type="text" id="txtAdminAdSponsor" class="admin-search-input admin-badge-text-input" maxlength="40" placeholder="Yashraj Frames · Sponsored" autocomplete="off" />
+                  </div>
+                  <div class="admin-badge-field">
+                    <label for="txtAdminAdBadge">Offer Pill Badge (max 20 chars)</label>
+                    <input type="text" id="txtAdminAdBadge" class="admin-search-input admin-badge-text-input" maxlength="20" placeholder="STUDIO OFFER" autocomplete="off" />
+                  </div>
+                </div>
+
+                <div class="admin-badge-field">
+                  <label for="txtAdminAdHeadline">Offer Headline (max 70 chars)</label>
+                  <input type="text" id="txtAdminAdHeadline" class="admin-search-input admin-badge-text-input" maxlength="70" placeholder="Custom Royal Gold Portraits & Framing" autocomplete="off" />
+                </div>
+
+                <div class="admin-badge-field">
+                  <label for="txtAdminAdSubtext">Offer Subtext (max 120 chars)</label>
+                  <input type="text" id="txtAdminAdSubtext" class="admin-search-input admin-badge-text-input" maxlength="120" placeholder="Send your photo on WhatsApp for 300 DPI canvas prints & museum framing." autocomplete="off" />
+                </div>
+
+                <div class="admin-badge-field">
+                  <label for="txtAdminAdVideoUrl">Ad Video MP4 URL (or keep shop video)</label>
+                  <div class="admin-ad-inline-input">
+                    <input type="text" id="txtAdminAdVideoUrl" class="admin-search-input admin-badge-text-input" maxlength="500" placeholder="/assets/prompts/yashrajframead.mp4" autocomplete="off" />
+                    <button type="button" class="admin-btn-secondary" id="btnAdminAdUseDefaultVideo">Shop Video</button>
+                  </div>
+                </div>
+
+                <div class="admin-upi-inputs-row">
+                  <div class="admin-badge-field">
+                    <label for="txtAdminAdCtaLabel">CTA Button Text (max 32 chars)</label>
+                    <input type="text" id="txtAdminAdCtaLabel" class="admin-search-input admin-badge-text-input" maxlength="32" placeholder="Book on WhatsApp" autocomplete="off" />
+                  </div>
+                  <div class="admin-badge-field">
+                    <label for="selAdminAdCtaType">CTA Button Action</label>
+                    <select id="selAdminAdCtaType" class="admin-select">
+                      <option value="whatsapp">Open Studio WhatsApp</option>
+                      <option value="plans">Open Subscription Plans</option>
+                      <option value="url">Open Custom Link (https://)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="admin-badge-field" id="adminAdWhatsappMsgGroup">
+                  <label for="txtAdminAdWhatsappMsg">Pre-filled WhatsApp Inquiry Message (max 160 chars)</label>
+                  <input type="text" id="txtAdminAdWhatsappMsg" class="admin-search-input admin-badge-text-input" maxlength="160" placeholder="Hi Yashraj Frames! I saw your studio offer..." autocomplete="off" />
+                </div>
+
+                <div class="admin-badge-field" id="adminAdCtaUrlGroup" style="display: none;">
+                  <label for="txtAdminAdCtaUrl">Destination URL (https://...)</label>
+                  <input type="url" id="txtAdminAdCtaUrl" class="admin-search-input admin-badge-text-input" maxlength="500" placeholder="https://..." autocomplete="off" />
+                </div>
+
+                <div class="admin-upi-actions-row">
+                  <button type="button" class="admin-btn-primary" id="btnAdminSaveAdCampaign">Save Ad Campaign</button>
+                  <span class="admin-upi-status-text" id="lblAdminAdCampaignStatus">Changes apply immediately to all Free Trial 21s ad viewers.</span>
+                </div>
+              </div>
+
+              <div class="admin-ad-side-card">
+                <div class="admin-ad-metrics-row">
+                  <div class="admin-ad-metric">
+                    <span class="admin-ad-metric-label">Ad Views</span>
+                    <strong class="admin-ad-metric-val" id="lblAdminAdImpressions">0</strong>
+                  </div>
+                  <div class="admin-ad-metric">
+                    <span class="admin-ad-metric-label">Offer Clicks</span>
+                    <strong class="admin-ad-metric-val" id="lblAdminAdClicks">0</strong>
+                  </div>
+                  <div class="admin-ad-metric">
+                    <span class="admin-ad-metric-label">CTR</span>
+                    <strong class="admin-ad-metric-val" id="lblAdminAdCtr">0%</strong>
+                  </div>
+                </div>
+
+                <div class="admin-ad-live-preview-box">
+                  <span class="admin-ad-preview-eyebrow">Live Offer Card Preview</span>
+                  <div class="ad-gate-offer-card is-preview" id="adminAdPreviewCard">
+                    <div class="ad-gate-offer-copy">
+                      <span class="ad-gate-offer-badge" id="lblAdminAdPreviewBadge">STUDIO OFFER</span>
+                      <strong class="ad-gate-offer-headline" id="lblAdminAdPreviewHeadline">Custom Royal Gold Portraits &amp; Framing</strong>
+                      <span class="ad-gate-offer-subtext" id="lblAdminAdPreviewSub">Send your photo on WhatsApp for 300 DPI canvas prints &amp; museum framing.</span>
+                    </div>
+                    <span class="ad-gate-offer-cta-btn is-preview" id="lblAdminAdPreviewCta">Book on WhatsApp →</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Studio Broadcast Alerts (Sends to All Users' Notification Bells) -->
+          <div class="admin-upi-section admin-broadcast-section" id="adminBroadcastSection">
+            <div class="admin-panel-head">
+              <div>
+                <h3>Studio Notification Broadcasts</h3>
+                <span class="admin-panel-sub">Publish festive discounts, new style drops, or maintenance notices directly to subscribers' Notification Bells</span>
+              </div>
+              <span class="admin-badge-count-pill" id="lblAdminBroadcastCountPill">0 active</span>
+            </div>
+
+            <div class="admin-broadcast-grid">
+              <div class="admin-upi-form">
+                <div class="admin-upi-inputs-row">
+                  <div class="admin-badge-field">
+                    <label for="txtAdminBroadcastTitle">Alert Title (max 64 chars)</label>
+                    <input type="text" id="txtAdminBroadcastTitle" class="admin-search-input admin-badge-text-input" maxlength="64" placeholder="e.g. New Royal Wedding Styles Live!" autocomplete="off" />
+                  </div>
+                  <div class="admin-badge-field">
+                    <label for="selAdminBroadcastAction">Action Button</label>
+                    <select id="selAdminBroadcastAction" class="admin-select">
+                      <option value="explore_home">Explore Styles</option>
+                      <option value="open_plans">View Plans</option>
+                      <option value="open_framing">Framing Studio</option>
+                      <option value="none">No Button (Notice Only)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="admin-upi-inputs-row">
+                  <div class="admin-badge-field">
+                    <label for="txtAdminBroadcastMsg">Message (max 200 chars)</label>
+                    <input type="text" id="txtAdminBroadcastMsg" class="admin-search-input admin-badge-text-input" maxlength="200" placeholder="e.g. 12 fresh Cinematic Couple prompts added today — check the library!" autocomplete="off" />
+                  </div>
+                  <div class="admin-badge-field">
+                    <label for="selAdminBroadcastTone">Alert Style</label>
+                    <select id="selAdminBroadcastTone" class="admin-select">
+                      <option value="gold">Studio Gold</option>
+                      <option value="info">Info Blue</option>
+                      <option value="success">Success Green</option>
+                      <option value="warning">Amber Alert</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="admin-upi-actions-row">
+                  <button type="button" class="admin-btn-primary" id="btnAdminPublishBroadcast">Publish to Bell</button>
+                  <span class="admin-upi-status-text" id="lblAdminBroadcastStatus">Subscribers see published alerts in their Notification Bell automatically.</span>
+                </div>
+              </div>
+
+              <div class="admin-broadcast-list-wrap" id="adminBroadcastsList">
+                <div class="admin-log-empty">No active broadcasts.</div>
               </div>
             </div>
           </div>
@@ -2070,6 +2271,15 @@
 
         <!-- Google-Style Floating Bottom HUD Overlay & Edge Progress Bar -->
         <div class="ad-gate-footer">
+          <div class="ad-gate-offer-card" id="adGateOfferCard" style="display: none;">
+            <div class="ad-gate-offer-copy">
+              <span class="ad-gate-offer-badge" id="lblAdGateOfferBadge">STUDIO OFFER</span>
+              <strong class="ad-gate-offer-headline" id="lblAdGateOfferHeadline">Custom Royal Gold Portraits &amp; Framing</strong>
+              <span class="ad-gate-offer-subtext" id="lblAdGateOfferSubtext">Send your photo on WhatsApp for 300 DPI canvas prints &amp; museum framing.</span>
+            </div>
+            <button type="button" class="ad-gate-offer-cta-btn" id="btnAdGateOfferCta">Book on WhatsApp →</button>
+          </div>
+
           <div class="ad-gate-running-bar" id="adGateRunningBar">
             <div class="ad-gate-status-copy">
               <strong id="lblAdGatePendingAction">Preparing your prompt...</strong>
@@ -2187,6 +2397,17 @@
               <span class="mobile-sheet-row-sub">Quick trail of copied and inspected styles</span>
             </div>
             <span class="mobile-sheet-count" id="mobSheetRecentCount">0</span>
+          </button>
+
+          <button type="button" class="mobile-sheet-action-row" id="mobSheetNotificationsRow">
+            <div class="mobile-sheet-icon icon-gold">
+              <svg style="width: 18px; height: 18px;"><use href="#icon-bell"></use></svg>
+            </div>
+            <div class="mobile-sheet-row-text">
+              <span class="mobile-sheet-row-title">Notifications &amp; Renewal Alerts</span>
+              <span class="mobile-sheet-row-sub">Plan expiry, prompt swaps &amp; studio alerts</span>
+            </div>
+            <span class="mobile-sheet-count" id="mobSheetNotifCount">0</span>
           </button>
 
           <button type="button" class="mobile-sheet-action-row mobile-sheet-install-row" id="mobSheetInstallApp" style="display: none;">

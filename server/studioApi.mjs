@@ -867,7 +867,16 @@ async function removePinComment(safePinId, commentId, authUserId, isAdmin, sortM
 
 let cachedEnv = null;
 let cachedJwks = { fetchedAt: 0, keys: [] };
-let cachedAdminDir = { fetchedAt: 0, ids: null, pinBadges: {}, upiConfig: null };
+let cachedAdminDir = {
+  fetchedAt: 0,
+  ids: null,
+  pinBadges: {},
+  upiConfig: null,
+  adCampaign: null,
+  adCampaignStats: null,
+  announcements: []
+};
+const adEventRateLimitByUser = new Map();
 
 const DEFAULT_UPI_PAYEE_NAME = 'Yashraj Frames Studio';
 const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,32}$/;
@@ -925,6 +934,150 @@ function resolveUpiConfig(metaConfig) {
     configured: Boolean(envUpiId),
     updatedAt: null
   };
+}
+
+const DEFAULT_AD_CAMPAIGN = {
+  enabled: true,
+  sponsorName: 'Yashraj Frames · Sponsored',
+  badgeText: 'STUDIO OFFER',
+  headline: 'Custom Royal Gold Portraits & Framing',
+  subtext: 'Send your photo on WhatsApp for 300 DPI canvas prints & museum framing.',
+  videoUrl: '/assets/prompts/yashrajframead.mp4',
+  ctaLabel: 'Book on WhatsApp',
+  ctaType: 'whatsapp',
+  ctaUrl: '',
+  whatsappMessage: 'Hi Yashraj Frames! I saw your studio offer during my Free Trial and want to know about custom framing & plans.',
+  updatedAt: null
+};
+
+const VALID_AD_CTA_TYPES = new Set(['whatsapp', 'plans', 'url']);
+const VALID_NOTIFICATION_TONES = new Set(['gold', 'info', 'success', 'warning', 'danger']);
+const VALID_NOTIFICATION_ACTIONS = new Set(['none', 'open_plans', 'explore_home', 'open_framing', 'open_orders']);
+
+function sanitizeSafeMediaOrWebUrl(raw, { allowRelativeAssets = false, maxLen = 500 } = {}) {
+  const clean = String(raw || '').trim().slice(0, maxLen);
+  if (!clean) return '';
+  if (/[\x00-\x1f\s<>]/.test(clean) && !clean.includes(' ')) {
+    // Allow normal URLs without control chars
+  }
+  const lower = clean.toLowerCase();
+  if (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('data:') ||
+    lower.startsWith('vbscript:') ||
+    lower.startsWith('file:') ||
+    lower.startsWith('//')
+  ) {
+    return '';
+  }
+  if (allowRelativeAssets) {
+    if (clean.startsWith('/assets/') || clean.startsWith('assets/')) {
+      return clean.startsWith('/') ? clean : `/${clean}`;
+    }
+    if (clean === 'yashrajframead.mp4' || clean === '/yashrajframead.mp4') {
+      return '/assets/prompts/yashrajframead.mp4';
+    }
+  }
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function cleanPlainStudioText(raw, fallback = '', maxLen = 120) {
+  const clean = String(raw ?? '')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+  return clean || fallback;
+}
+
+function normalizeAdCampaign(raw) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const ctaTypeRaw = String(src.ctaType || DEFAULT_AD_CAMPAIGN.ctaType).trim().toLowerCase();
+  const ctaType = VALID_AD_CTA_TYPES.has(ctaTypeRaw) ? ctaTypeRaw : 'whatsapp';
+  const safeVideo = sanitizeSafeMediaOrWebUrl(src.videoUrl, { allowRelativeAssets: true, maxLen: 500 })
+    || DEFAULT_AD_CAMPAIGN.videoUrl;
+  const safeCtaUrl = ctaType === 'url'
+    ? sanitizeSafeMediaOrWebUrl(src.ctaUrl, { allowRelativeAssets: false, maxLen: 500 })
+    : '';
+  return {
+    enabled: src.enabled !== false,
+    sponsorName: cleanPlainStudioText(src.sponsorName, DEFAULT_AD_CAMPAIGN.sponsorName, 40),
+    badgeText: cleanPlainStudioText(src.badgeText, DEFAULT_AD_CAMPAIGN.badgeText, 20),
+    headline: cleanPlainStudioText(src.headline, DEFAULT_AD_CAMPAIGN.headline, 70),
+    subtext: cleanPlainStudioText(src.subtext, DEFAULT_AD_CAMPAIGN.subtext, 120),
+    videoUrl: safeVideo,
+    ctaLabel: cleanPlainStudioText(src.ctaLabel, DEFAULT_AD_CAMPAIGN.ctaLabel, 32),
+    ctaType: (ctaType === 'url' && !safeCtaUrl) ? 'whatsapp' : ctaType,
+    ctaUrl: safeCtaUrl,
+    whatsappMessage: cleanPlainStudioText(src.whatsappMessage, DEFAULT_AD_CAMPAIGN.whatsappMessage, 160),
+    updatedAt: typeof src.updatedAt === 'string' && src.updatedAt.trim() ? src.updatedAt.trim() : null
+  };
+}
+
+function normalizeAdCampaignStats(raw) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const impressions = Math.max(0, Math.floor(Number(src.impressions) || 0));
+  const clicks = Math.max(0, Math.floor(Number(src.clicks) || 0));
+  const lastEventAt = typeof src.lastEventAt === 'string' && src.lastEventAt.trim() ? src.lastEventAt.trim() : null;
+  return { impressions, clicks, lastEventAt };
+}
+
+function normalizeAnnouncementsList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || '').trim();
+    if (!/^[a-zA-Z0-9_-]{4,48}$/.test(id) || seen.has(id)) continue;
+    const title = cleanPlainStudioText(item.title, '', 64);
+    const message = cleanPlainStudioText(item.message, '', 200);
+    if (!title || !message) continue;
+    seen.add(id);
+    const toneRaw = String(item.tone || 'gold').trim().toLowerCase();
+    const actionRaw = String(item.actionType || 'none').trim().toLowerCase();
+    out.push({
+      id,
+      title,
+      message,
+      tone: VALID_NOTIFICATION_TONES.has(toneRaw) ? toneRaw : 'gold',
+      actionType: VALID_NOTIFICATION_ACTIONS.has(actionRaw) ? actionRaw : 'none',
+      createdAt: typeof item.createdAt === 'string' && item.createdAt.trim() ? item.createdAt.trim() : new Date().toISOString()
+    });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+function sanitizeReadNotificationIds(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const entry of raw) {
+    const clean = String(entry || '').trim();
+    if (!/^[a-zA-Z0-9_.:-]{2,80}$/.test(clean) || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out.slice(-80);
+}
+
+function shortNotificationHash(input) {
+  let hash = 2166136261;
+  const s = String(input || '');
+  for (let i = 0; i < s.length; i += 1) {
+    hash ^= s.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
 }
 
 const VALID_BADGE_TONES = new Set(['crimson', 'amazon', 'flipkart', 'gold', 'emerald', 'violet']);
@@ -1516,6 +1669,9 @@ async function resolveAdminDirectory(forceRefresh = false) {
     const ids = new Set(res.data.map(u => u.id).filter(Boolean));
     let mergedBadges = {};
     let resolvedMetaUpi = null;
+    let resolvedAdCampaign = null;
+    let resolvedAdStats = null;
+    let resolvedAnnouncements = [];
     for (const adminUser of res.data) {
       const metaBadges = adminUser?.public_metadata?.pinBadges;
       if (metaBadges && typeof metaBadges === 'object') {
@@ -1533,8 +1689,34 @@ async function resolveAdminDirectory(forceRefresh = false) {
           }
         }
       }
+      if (adminUser?.public_metadata?.adCampaign && typeof adminUser.public_metadata.adCampaign === 'object') {
+        const candidateCamp = normalizeAdCampaign(adminUser.public_metadata.adCampaign);
+        if (!resolvedAdCampaign || (Date.parse(candidateCamp.updatedAt || '') || 0) >= (Date.parse(resolvedAdCampaign.updatedAt || '') || 0)) {
+          resolvedAdCampaign = candidateCamp;
+        }
+      }
+      if (adminUser?.public_metadata?.adCampaignStats && typeof adminUser.public_metadata.adCampaignStats === 'object') {
+        const candidateStats = normalizeAdCampaignStats(adminUser.public_metadata.adCampaignStats);
+        if (!resolvedAdStats || candidateStats.impressions + candidateStats.clicks >= resolvedAdStats.impressions + resolvedAdStats.clicks) {
+          resolvedAdStats = candidateStats;
+        }
+      }
+      if (Array.isArray(adminUser?.public_metadata?.studioAnnouncements)) {
+        const anns = normalizeAnnouncementsList(adminUser.public_metadata.studioAnnouncements);
+        if (anns.length > resolvedAnnouncements.length) {
+          resolvedAnnouncements = anns;
+        }
+      }
     }
-    cachedAdminDir = { fetchedAt: now, ids, pinBadges: mergedBadges, upiConfig: resolvedMetaUpi };
+    cachedAdminDir = {
+      fetchedAt: now,
+      ids,
+      pinBadges: mergedBadges,
+      upiConfig: resolvedMetaUpi,
+      adCampaign: resolvedAdCampaign || normalizeAdCampaign(null),
+      adCampaignStats: resolvedAdStats || normalizeAdCampaignStats(null),
+      announcements: resolvedAnnouncements
+    };
     return cachedAdminDir;
   }
   return cachedAdminDir;
@@ -1602,6 +1784,16 @@ export async function handleStudioApiRequest(req, res) {
       payeeName: resolved.payeeName,
       configured: resolved.configured,
       updatedAt: resolved.updatedAt
+    }, { 'Cache-Control': 'no-store' });
+    return true;
+  }
+
+  if (pathname === '/api/ad-campaign' && method === 'GET') {
+    const dir = await resolveAdminDirectory(false);
+    const campaign = normalizeAdCampaign(dir.adCampaign);
+    sendJson(res, 200, {
+      ok: true,
+      campaign
     }, { 'Cache-Control': 'no-store' });
     return true;
   }
@@ -2813,10 +3005,10 @@ export async function handleStudioApiRequest(req, res) {
     const existingIds = cachedAdminDir.ids instanceof Set ? cachedAdminDir.ids : new Set([auth.user.id]);
     existingIds.add(auth.user.id);
     cachedAdminDir = {
+      ...cachedAdminDir,
       fetchedAt: Date.now(),
       ids: existingIds,
-      pinBadges: nextBadges,
-      upiConfig: cachedAdminDir.upiConfig || null
+      pinBadges: nextBadges
     };
 
     const expandedAll = expandPinBadgesMap(nextBadges);
@@ -2887,9 +3079,9 @@ export async function handleStudioApiRequest(req, res) {
     const existingIds = cachedAdminDir.ids instanceof Set ? cachedAdminDir.ids : new Set([auth.user.id]);
     existingIds.add(auth.user.id);
     cachedAdminDir = {
+      ...cachedAdminDir,
       fetchedAt: Date.now(),
       ids: existingIds,
-      pinBadges: cachedAdminDir.pinBadges || {},
       upiConfig: nextUpiConfig
     };
 
@@ -3047,6 +3239,513 @@ export async function handleStudioApiRequest(req, res) {
       totalCount: result.comments.length,
       topLevelCount: result.comments.filter(c => !c.parentId).length,
       comments: result.comments.map(c => formatCommentForClient(c, auth.user.id, Boolean(auth.isAdmin)))
+    });
+    return true;
+  }
+
+  // 13. Track Free Trial Ad Campaign Impressions & Offer Clicks (Authenticated Clerk user)
+  if (pathname === '/api/ad-campaign/event' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const eventType = String(body.event || '').trim().toLowerCase();
+    if (eventType !== 'impression' && eventType !== 'click') {
+      sendJson(res, 400, { ok: false, error: 'Event must be impression or click' });
+      return true;
+    }
+
+    const rateKey = `${auth.user.id}:${eventType}`;
+    const nowMs = Date.now();
+    const minGapMs = eventType === 'impression' ? 2500 : 1000;
+    const prevMs = adEventRateLimitByUser.get(rateKey) || 0;
+    if (nowMs - prevMs < minGapMs) {
+      const dir = await resolveAdminDirectory(false);
+      const curStats = normalizeAdCampaignStats(dir.adCampaignStats);
+      sendJson(res, 200, { ok: true, throttled: true, stats: curStats });
+      return true;
+    }
+    adEventRateLimitByUser.set(rateKey, nowMs);
+
+    const adminListRes = await clerkRequest(`/users?email_address[]=${encodeURIComponent(ADMIN_EMAIL)}&limit=5`);
+    const adminUser = Array.isArray(adminListRes.data) && adminListRes.data[0] ? adminListRes.data[0] : null;
+    if (!adminUser?.id) {
+      sendJson(res, 200, { ok: true, stats: normalizeAdCampaignStats(cachedAdminDir.adCampaignStats) });
+      return true;
+    }
+
+    const adminMeta = (adminUser.public_metadata && typeof adminUser.public_metadata === 'object')
+      ? { ...adminUser.public_metadata }
+      : {};
+    const curStats = normalizeAdCampaignStats(adminMeta.adCampaignStats);
+    const nextStats = {
+      impressions: curStats.impressions + (eventType === 'impression' ? 1 : 0),
+      clicks: curStats.clicks + (eventType === 'click' ? 1 : 0),
+      lastEventAt: new Date(nowMs).toISOString()
+    };
+
+    const clerkPatch = await clerkRequest(`/users/${encodeURIComponent(adminUser.id)}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        public_metadata: {
+          ...adminMeta,
+          adCampaignStats: nextStats
+        }
+      })
+    });
+
+    if (clerkPatch.ok) {
+      cachedAdminDir = {
+        ...cachedAdminDir,
+        fetchedAt: nowMs,
+        adCampaignStats: nextStats
+      };
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      stats: nextStats
+    });
+    return true;
+  }
+
+  // 14. Admin Ad Campaign Read & Save (Strictly yashrajart1999@gmail.com)
+  if (pathname === '/api/admin/ad-campaign' && method === 'GET') {
+    if (!auth.isAdmin) {
+      sendJson(res, 403, { ok: false, error: 'Admin access restricted to Studio Admin' });
+      return true;
+    }
+    const dir = await resolveAdminDirectory(true);
+    sendJson(res, 200, {
+      ok: true,
+      campaign: normalizeAdCampaign(dir.adCampaign),
+      stats: normalizeAdCampaignStats(dir.adCampaignStats),
+      announcements: normalizeAnnouncementsList(dir.announcements)
+    }, { 'Cache-Control': 'no-store' });
+    return true;
+  }
+
+  if (pathname === '/api/admin/ad-campaign' && method === 'POST') {
+    if (!auth.isAdmin) {
+      sendJson(res, 403, { ok: false, error: 'Admin access restricted to Studio Admin' });
+      return true;
+    }
+    const body = await readJsonBody(req);
+    const currentMeta = (auth.user.public_metadata && typeof auth.user.public_metadata === 'object')
+      ? { ...auth.user.public_metadata }
+      : {};
+
+    let nextCampaign = normalizeAdCampaign(currentMeta.adCampaign);
+    let nextStats = normalizeAdCampaignStats(currentMeta.adCampaignStats);
+
+    if (body.resetStats === true) {
+      nextStats = { impressions: 0, clicks: 0, lastEventAt: null };
+    }
+
+    if (body.resetStatsOnly !== true) {
+      const ctaTypeRaw = String(body.ctaType || 'whatsapp').trim().toLowerCase();
+      if (!VALID_AD_CTA_TYPES.has(ctaTypeRaw)) {
+        sendJson(res, 400, { ok: false, error: 'CTA action type must be whatsapp, plans, or url' });
+        return true;
+      }
+
+      const rawVideo = String(body.videoUrl || '').trim();
+      const safeVideo = rawVideo
+        ? sanitizeSafeMediaOrWebUrl(rawVideo, { allowRelativeAssets: true, maxLen: 500 })
+        : DEFAULT_AD_CAMPAIGN.videoUrl;
+      if (rawVideo && !safeVideo) {
+        sendJson(res, 400, { ok: false, error: 'Video URL must be a valid https:// link or /assets/... file path.' });
+        return true;
+      }
+
+      const rawCtaUrl = String(body.ctaUrl || '').trim();
+      const safeCtaUrl = ctaTypeRaw === 'url'
+        ? sanitizeSafeMediaOrWebUrl(rawCtaUrl, { allowRelativeAssets: false, maxLen: 500 })
+        : '';
+      if (ctaTypeRaw === 'url' && !safeCtaUrl) {
+        sendJson(res, 400, { ok: false, error: 'Please enter a valid https:// destination URL for Custom URL CTA.' });
+        return true;
+      }
+
+      nextCampaign = normalizeAdCampaign({
+        enabled: body.enabled !== false,
+        sponsorName: body.sponsorName,
+        badgeText: body.badgeText,
+        headline: body.headline,
+        subtext: body.subtext,
+        videoUrl: safeVideo,
+        ctaLabel: body.ctaLabel,
+        ctaType: ctaTypeRaw,
+        ctaUrl: safeCtaUrl,
+        whatsappMessage: body.whatsappMessage,
+        updatedAt: new Date().toISOString()
+      });
+    }
+
+    const nextMeta = {
+      ...currentMeta,
+      adCampaign: nextCampaign,
+      adCampaignStats: nextStats
+    };
+    const clerkPatch = await clerkRequest(`/users/${encodeURIComponent(auth.user.id)}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify({ public_metadata: nextMeta })
+    });
+    if (!clerkPatch.ok) {
+      sendJson(res, 500, { ok: false, error: 'Failed to save ad campaign in Clerk metadata' });
+      return true;
+    }
+
+    const existingIds = cachedAdminDir.ids instanceof Set ? cachedAdminDir.ids : new Set([auth.user.id]);
+    existingIds.add(auth.user.id);
+    cachedAdminDir = {
+      ...cachedAdminDir,
+      fetchedAt: Date.now(),
+      ids: existingIds,
+      adCampaign: nextCampaign,
+      adCampaignStats: nextStats
+    };
+
+    sendJson(res, 200, {
+      ok: true,
+      campaign: nextCampaign,
+      stats: nextStats
+    });
+    return true;
+  }
+
+  // 15. Admin Studio Broadcast Announcements (Strictly yashrajart1999@gmail.com)
+  if (pathname === '/api/admin/notifications/broadcast' && method === 'POST') {
+    if (!auth.isAdmin) {
+      sendJson(res, 403, { ok: false, error: 'Broadcast announcements are restricted to Studio Admin' });
+      return true;
+    }
+    const body = await readJsonBody(req);
+    const title = cleanPlainStudioText(body.title, '', 64);
+    const message = cleanPlainStudioText(body.message, '', 200);
+    if (!title || !message) {
+      sendJson(res, 400, { ok: false, error: 'Please provide both a title and announcement message.' });
+      return true;
+    }
+    const toneRaw = String(body.tone || 'gold').trim().toLowerCase();
+    const actionRaw = String(body.actionType || 'none').trim().toLowerCase();
+
+    const currentMeta = (auth.user.public_metadata && typeof auth.user.public_metadata === 'object')
+      ? { ...auth.user.public_metadata }
+      : {};
+    const existingList = normalizeAnnouncementsList(currentMeta.studioAnnouncements);
+    const created = {
+      id: `ann_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+      title,
+      message,
+      tone: VALID_NOTIFICATION_TONES.has(toneRaw) ? toneRaw : 'gold',
+      actionType: VALID_NOTIFICATION_ACTIONS.has(actionRaw) ? actionRaw : 'none',
+      createdAt: new Date().toISOString()
+    };
+    const nextList = [created, ...existingList].slice(0, 8);
+
+    const clerkPatch = await clerkRequest(`/users/${encodeURIComponent(auth.user.id)}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        public_metadata: {
+          ...currentMeta,
+          studioAnnouncements: nextList
+        }
+      })
+    });
+    if (!clerkPatch.ok) {
+      sendJson(res, 500, { ok: false, error: 'Failed to publish studio announcement.' });
+      return true;
+    }
+
+    cachedAdminDir = {
+      ...cachedAdminDir,
+      fetchedAt: Date.now(),
+      announcements: nextList
+    };
+
+    sendJson(res, 201, {
+      ok: true,
+      announcement: created,
+      announcements: nextList
+    });
+    return true;
+  }
+
+  if (pathname === '/api/admin/notifications/broadcast' && method === 'DELETE') {
+    if (!auth.isAdmin) {
+      sendJson(res, 403, { ok: false, error: 'Broadcast management is restricted to Studio Admin' });
+      return true;
+    }
+    const parsedUrl = new URL(rawUrl, 'http://localhost');
+    const body = await readJsonBody(req);
+    const annId = String(body.id || parsedUrl.searchParams.get('id') || '').trim();
+    if (!/^[a-zA-Z0-9_-]{4,48}$/.test(annId)) {
+      sendJson(res, 400, { ok: false, error: 'Valid announcement ID required' });
+      return true;
+    }
+
+    const currentMeta = (auth.user.public_metadata && typeof auth.user.public_metadata === 'object')
+      ? { ...auth.user.public_metadata }
+      : {};
+    const nextList = normalizeAnnouncementsList(currentMeta.studioAnnouncements).filter(a => a.id !== annId);
+
+    const clerkPatch = await clerkRequest(`/users/${encodeURIComponent(auth.user.id)}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        public_metadata: {
+          ...currentMeta,
+          studioAnnouncements: nextList
+        }
+      })
+    });
+    if (!clerkPatch.ok) {
+      sendJson(res, 500, { ok: false, error: 'Failed to remove announcement.' });
+      return true;
+    }
+
+    cachedAdminDir = {
+      ...cachedAdminDir,
+      fetchedAt: Date.now(),
+      announcements: nextList
+    };
+
+    sendJson(res, 200, { ok: true, announcements: nextList });
+    return true;
+  }
+
+  // 16. User In-App Notification Feed & Renewal Alerts (Authenticated Clerk user)
+  if (pathname === '/api/notifications' && method === 'GET') {
+    const [subRes, adminDir] = await Promise.all([
+      supaRest(`user_subscriptions?user_id=eq.${encodeURIComponent(auth.user.id)}&select=*`),
+      resolveAdminDirectory(false)
+    ]);
+    const supaRow = Array.isArray(subRes.data) && subRes.data[0] ? subRes.data[0] : null;
+    const sub = buildMergedSubscriber(auth.user, supaRow);
+    const currentMeta = (auth.user.public_metadata && typeof auth.user.public_metadata === 'object')
+      ? auth.user.public_metadata
+      : {};
+    const readSet = new Set(sanitizeReadNotificationIds(currentMeta.readNotificationIds));
+    const notifications = [];
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    if (!auth.isAdmin) {
+      const planMeta = PLAN_LIMITS[sub.plan_tier] || PLAN_LIMITS.free;
+
+      if (sub.plan_status === 'paused') {
+        notifications.push({
+          id: `account-paused-${sub.paused_at || 'cur'}`,
+          category: 'account',
+          tone: 'danger',
+          title: 'Account Access Paused',
+          message: 'Your studio account is currently paused. Contact Studio Admin on WhatsApp or view plan details.',
+          actionType: 'open_plans',
+          actionLabel: 'View Account',
+          createdAt: sub.paused_at || nowIso
+        });
+      } else if (sub.plan_tier !== 'free' && sub.plan_status === 'pending' && !sub.is_expired) {
+        notifications.push({
+          id: `plan-pending-${sub.payment_proof?.submittedAt || sub.plan_tier}`,
+          category: 'billing',
+          tone: 'gold',
+          title: `${planMeta.name} Awaiting Verification`,
+          message: 'Your payment receipt is under review by Studio Admin. Prompts unlock automatically once approved.',
+          actionType: 'open_plans',
+          actionLabel: 'Check Status',
+          createdAt: sub.payment_proof?.submittedAt || nowIso
+        });
+      }
+
+      if (sub.plan_tier !== 'free' && sub.access_expires_at) {
+        const expMs = Date.parse(String(sub.access_expires_at));
+        if (Number.isFinite(expMs)) {
+          const diffMs = expMs - nowMs;
+          const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+          if (sub.is_expired || diffMs <= 0) {
+            notifications.push({
+              id: `plan-expired-${String(sub.access_expires_at).slice(0, 10)}`,
+              category: 'renewal',
+              tone: 'danger',
+              title: `${planMeta.name} Validity Expired`,
+              message: `Your access validity ended on ${new Date(expMs).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}. Renew now to restore ad-free prompts.`,
+              actionType: 'open_plans',
+              actionLabel: 'Renew Plan',
+              createdAt: sub.access_expires_at
+            });
+          } else if (diffMs <= threeDaysMs) {
+            const hoursLeft = Math.max(1, Math.ceil(diffMs / (60 * 60 * 1000)));
+            const remainText = hoursLeft >= 24
+              ? `${Math.ceil(hoursLeft / 24)} day${Math.ceil(hoursLeft / 24) === 1 ? '' : 's'} left`
+              : `${hoursLeft} hour${hoursLeft === 1 ? '' : 's'} left`;
+            notifications.push({
+              id: `plan-expiring-${String(sub.access_expires_at).slice(0, 10)}`,
+              category: 'renewal',
+              tone: 'warning',
+              title: `Renewal Alert · ${remainText}`,
+              message: `Your ${planMeta.name} expires on ${new Date(expMs).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}. Renew early for uninterrupted access.`,
+              actionType: 'open_plans',
+              actionLabel: 'Renew Now',
+              createdAt: nowIso
+            });
+          }
+        }
+      }
+
+      if (sub.plan_tier !== 'free' && sub.plan_status === 'active' && !sub.is_expired && sub.approved_at) {
+        notifications.push({
+          id: `plan-approved-${sub.approved_at}`,
+          category: 'billing',
+          tone: 'success',
+          title: `${planMeta.name} Active`,
+          message: `Ad-free prompt access is active (${sub.validity_label || 'Timed Access'}).`,
+          actionType: 'open_plans',
+          actionLabel: 'View Plan',
+          createdAt: sub.approved_at
+        });
+      }
+
+      if (sub.plan_tier !== 'free' && sub.plan_status === 'active' && !sub.is_expired && !sub.is_all_access && sub.prompt_limit > 0) {
+        const chosenCount = Array.isArray(sub.selected_prompt_ids) ? sub.selected_prompt_ids.length : 0;
+        if (chosenCount < sub.prompt_limit) {
+          const openSlots = sub.prompt_limit - chosenCount;
+          notifications.push({
+            id: `slots-open-${sub.plan_tier}-${sub.prompt_limit}-${chosenCount}`,
+            category: 'selection',
+            tone: 'info',
+            title: `${openSlots} Prompt Slot${openSlots === 1 ? '' : 's'} Available`,
+            message: `You have chosen ${chosenCount} of ${sub.prompt_limit} prompts on ${planMeta.name}. Pick your favourites now.`,
+            actionType: 'open_selection_picker',
+            actionLabel: 'Select Prompts',
+            createdAt: sub.approved_at || nowIso
+          });
+        } else if (sub.selection_last_changed_at && sub.can_modify_selection) {
+          notifications.push({
+            id: `swap-unlocked-${sub.selection_last_changed_at}`,
+            category: 'selection',
+            tone: 'success',
+            title: 'Monthly Prompt Swap Unlocked',
+            message: `Your 30-day swap window is open! You can now refresh your ${sub.prompt_limit} selected prompts.`,
+            actionType: 'open_selection_picker',
+            actionLabel: 'Swap Prompts',
+            createdAt: sub.next_selection_change_at || nowIso
+          });
+        }
+      }
+
+      if (sub.plan_tier === 'free' && sub.plan_status !== 'paused') {
+        const trialUsed = Number(sub.free_trial_used) || 0;
+        const trialCycle = Number(sub.free_trial_cycle) || 0;
+        if (trialUsed >= 5) {
+          notifications.push({
+            id: `trial-complete-${trialCycle}`,
+            category: 'trial',
+            tone: 'warning',
+            title: 'Free Trial Complete (5/5 Used)',
+            message: 'All 5 ad-supported prompts used. Choose Starter (₹29), Creator (₹49), Artist (₹59), or Pro Elite (₹79).',
+            actionType: 'open_plans',
+            actionLabel: 'View Plans',
+            createdAt: sub.last_active_at || nowIso
+          });
+        } else if (sub.free_trial_allotted_at) {
+          notifications.push({
+            id: `trial-allotted-${trialCycle}`,
+            category: 'trial',
+            tone: 'gold',
+            title: `${5 - trialUsed} Free Trial Prompts Ready`,
+            message: 'Studio Admin allotted a fresh 5-prompt Free Trial. Watch a 21s showcase ad to unlock any prompt.',
+            actionType: 'explore_home',
+            actionLabel: 'Browse Prompts',
+            createdAt: sub.free_trial_allotted_at
+          });
+        }
+      }
+
+      if (sub.admin_note && String(sub.admin_note).trim()) {
+        const noteClean = cleanPlainStudioText(sub.admin_note, '', 200);
+        if (noteClean) {
+          notifications.push({
+            id: `admin-note-${shortNotificationHash(noteClean)}`,
+            category: 'admin_note',
+            tone: 'info',
+            title: 'Message from Studio Admin',
+            message: noteClean,
+            actionType: 'open_plans',
+            actionLabel: 'Open Account',
+            createdAt: sub.approved_at || sub.last_active_at || nowIso
+          });
+        }
+      }
+    }
+
+    const announcements = normalizeAnnouncementsList(adminDir.announcements);
+    for (const ann of announcements) {
+      notifications.push({
+        id: ann.id,
+        category: 'announcement',
+        tone: ann.tone,
+        title: ann.title,
+        message: ann.message,
+        actionType: ann.actionType,
+        actionLabel: ann.actionType === 'open_plans'
+          ? 'View Plans'
+          : (ann.actionType === 'open_framing'
+            ? 'Framing Studio'
+            : (ann.actionType === 'explore_home' ? 'Explore Styles' : '')),
+        createdAt: ann.createdAt
+      });
+    }
+
+    const enriched = notifications.map(item => ({
+      ...item,
+      read: readSet.has(item.id)
+    }));
+    const unreadCount = enriched.filter(item => !item.read).length;
+
+    sendJson(res, 200, {
+      ok: true,
+      notifications: enriched,
+      unreadCount
+    }, { 'Cache-Control': 'no-store' });
+    return true;
+  }
+
+  // 17. Mark Notifications Read (Authenticated Clerk user)
+  if (pathname === '/api/notifications/read' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const currentMeta = (auth.user.public_metadata && typeof auth.user.public_metadata === 'object')
+      ? { ...auth.user.public_metadata }
+      : {};
+    const existingRead = sanitizeReadNotificationIds(currentMeta.readNotificationIds);
+    const nextSet = new Set(existingRead);
+
+    if (Array.isArray(body.ids)) {
+      for (const rawId of body.ids) {
+        const clean = String(rawId || '').trim();
+        if (/^[a-zA-Z0-9_.:-]{2,80}$/.test(clean)) nextSet.add(clean);
+      }
+    }
+    if (typeof body.id === 'string') {
+      const clean = body.id.trim();
+      if (/^[a-zA-Z0-9_.:-]{2,80}$/.test(clean)) nextSet.add(clean);
+    }
+
+    const mergedRead = Array.from(nextSet).slice(-80);
+    const clerkPatch = await clerkRequest(`/users/${encodeURIComponent(auth.user.id)}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        public_metadata: {
+          ...currentMeta,
+          readNotificationIds: mergedRead
+        }
+      })
+    });
+
+    if (!clerkPatch.ok) {
+      sendJson(res, 500, { ok: false, error: 'Failed to save read notification state' });
+      return true;
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      readIds: mergedRead
     });
     return true;
   }

@@ -387,6 +387,19 @@ export class StudioCloudSync {
       configured: false,
       updatedAt: null
     };
+    this.adCampaign = {
+      enabled: true,
+      sponsorName: 'Yashraj Frames · Sponsored',
+      badgeText: 'STUDIO OFFER',
+      headline: 'Custom Royal Gold Portraits & Framing',
+      subtext: 'Send your photo on WhatsApp for 300 DPI canvas prints & museum framing.',
+      videoUrl: '/assets/prompts/yashrajframead.mp4',
+      ctaLabel: 'Book on WhatsApp',
+      ctaType: 'whatsapp',
+      ctaUrl: '',
+      whatsappMessage: 'Hi Yashraj Frames! I saw your studio offer during my Free Trial and want to know about custom framing & plans.',
+      updatedAt: null
+    };
   }
 
   async getSessionJwt() {
@@ -1110,6 +1123,140 @@ export class StudioCloudSync {
     return {
       ok: true,
       config: this.upiConfig
+    };
+  }
+
+  async fetchAdCampaign() {
+    try {
+      const res = await fetch('/api/ad-campaign', { method: 'GET', cache: 'no-store' });
+      if (!res.ok) return { ok: false, campaign: this.adCampaign };
+      const data = await res.json();
+      if (data?.ok && data.campaign) {
+        this.adCampaign = data.campaign;
+        return { ok: true, campaign: this.adCampaign };
+      }
+      return { ok: false, campaign: this.adCampaign };
+    } catch (err) {
+      console.warn('fetchAdCampaign failed:', err);
+      return { ok: false, campaign: this.adCampaign };
+    }
+  }
+
+  async fetchAdminAdCampaign() {
+    if (!this.user || !this.isAdmin()) {
+      return { ok: false, error: 'Restricted to Studio Admin' };
+    }
+    const res = await this.apiFetch('/api/admin/ad-campaign', { method: 'GET' });
+    if (!res.ok) {
+      return { ok: false, error: res.data?.error || 'Could not load ad campaign settings' };
+    }
+    if (res.data?.campaign) {
+      this.adCampaign = res.data.campaign;
+    }
+    return {
+      ok: true,
+      campaign: res.data?.campaign || this.adCampaign,
+      stats: res.data?.stats || { impressions: 0, clicks: 0, lastEventAt: null },
+      announcements: Array.isArray(res.data?.announcements) ? res.data.announcements : []
+    };
+  }
+
+  async saveAdminAdCampaign(payload = {}) {
+    if (!this.user || !this.isAdmin()) {
+      return { ok: false, error: 'Managing ad campaigns is restricted to Studio Admin' };
+    }
+    const res = await this.apiFetch('/api/admin/ad-campaign', {
+      method: 'POST',
+      body: payload
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.data?.error || 'Failed to save ad campaign' };
+    }
+    if (res.data?.campaign) {
+      this.adCampaign = res.data.campaign;
+    }
+    return {
+      ok: true,
+      campaign: res.data?.campaign || this.adCampaign,
+      stats: res.data?.stats || { impressions: 0, clicks: 0, lastEventAt: null }
+    };
+  }
+
+  async trackAdCampaignEvent(eventType = 'impression') {
+    if (!this.user) return { ok: false };
+    const clean = String(eventType || '').toLowerCase() === 'click' ? 'click' : 'impression';
+    const res = await this.apiFetch('/api/ad-campaign/event', {
+      method: 'POST',
+      body: { event: clean }
+    });
+    return {
+      ok: Boolean(res.ok),
+      stats: res.data?.stats || null
+    };
+  }
+
+  async fetchNotifications() {
+    if (!this.user) {
+      return { ok: true, notifications: [], unreadCount: 0 };
+    }
+    const res = await this.apiFetch('/api/notifications', { method: 'GET' });
+    if (!res.ok) {
+      return { ok: false, notifications: [], unreadCount: 0, error: res.data?.error || 'Unable to load notifications' };
+    }
+    return {
+      ok: true,
+      notifications: Array.isArray(res.data?.notifications) ? res.data.notifications : [],
+      unreadCount: Number(res.data?.unreadCount) || 0
+    };
+  }
+
+  async markNotificationsRead(idsOrId) {
+    if (!this.user) return { ok: false };
+    const body = Array.isArray(idsOrId)
+      ? { ids: idsOrId }
+      : { id: String(idsOrId || '') };
+    const res = await this.apiFetch('/api/notifications/read', {
+      method: 'POST',
+      body
+    });
+    return {
+      ok: Boolean(res.ok),
+      readIds: Array.isArray(res.data?.readIds) ? res.data.readIds : []
+    };
+  }
+
+  async sendAdminBroadcast(payload = {}) {
+    if (!this.user || !this.isAdmin()) {
+      return { ok: false, error: 'Publishing announcements is restricted to Studio Admin' };
+    }
+    const res = await this.apiFetch('/api/admin/notifications/broadcast', {
+      method: 'POST',
+      body: payload
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.data?.error || 'Failed to publish studio announcement' };
+    }
+    return {
+      ok: true,
+      announcement: res.data?.announcement || null,
+      announcements: Array.isArray(res.data?.announcements) ? res.data.announcements : []
+    };
+  }
+
+  async deleteAdminBroadcast(id) {
+    if (!this.user || !this.isAdmin()) {
+      return { ok: false, error: 'Removing announcements is restricted to Studio Admin' };
+    }
+    const res = await this.apiFetch('/api/admin/notifications/broadcast', {
+      method: 'DELETE',
+      body: { id: String(id || '') }
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.data?.error || 'Failed to remove announcement' };
+    }
+    return {
+      ok: true,
+      announcements: Array.isArray(res.data?.announcements) ? res.data.announcements : []
     };
   }
 
