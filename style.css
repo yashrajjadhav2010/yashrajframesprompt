@@ -6627,6 +6627,17 @@ body.receipt-portal-active .pinterest-modal-backdrop {
   color: #86EFAC;
 }
 
+.account-push-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-push-actions a.btn-qr-action {
+  text-decoration: none;
+}
+
 .account-sync-bar {
   display: flex;
   align-items: center;
@@ -12298,7 +12309,28 @@ body:not(.is-admin-user) #btnModalDeleteCustom {
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.notif-push-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.notif-push-test-btn {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.14);
+  color: #BAE6FD;
+}
+
+.notif-push-test-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.26);
 }
 
 .notif-push-btn:hover:not(:disabled) {
@@ -12801,6 +12833,114 @@ body:not(.is-admin-user) #btnModalDeleteCustom {
 
   .ad-gate-offer-cta-btn:not(.is-preview) {
     width: 100%;
+  }
+}
+
+/* ==========================================================================
+   FLOATING PHONE / DESKTOP POP-UP OPT-IN BANNER
+   ========================================================================== */
+.push-optin-banner {
+  position: fixed;
+  right: 18px;
+  bottom: 20px;
+  width: min(440px, calc(100vw - 24px));
+  z-index: 440;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(18, 20, 26, 0.96);
+  border: 1px solid rgba(214, 184, 121, 0.48);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.push-optin-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(214, 184, 121, 0.16);
+  border: 1px solid rgba(214, 184, 121, 0.35);
+  color: var(--accent-gold);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.push-optin-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.push-optin-copy strong {
+  font-size: 0.82rem;
+  color: #FFFFFF;
+  line-height: 1.25;
+}
+
+.push-optin-copy span {
+  font-size: 0.72rem;
+  color: #CBD5E1;
+  line-height: 1.35;
+}
+
+.push-optin-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.push-optin-cta {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #FACC15, #D6B879);
+  color: #111215;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.push-optin-cta:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.push-optin-dismiss {
+  padding: 7px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #CBD5E1;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .push-optin-banner {
+    right: 12px;
+    left: 12px;
+    width: auto;
+    bottom: 74px;
+    flex-wrap: wrap;
+  }
+
+  .push-optin-actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 }
 

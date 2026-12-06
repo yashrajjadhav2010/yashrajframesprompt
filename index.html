@@ -354,7 +354,11 @@
                 <strong id="lblNotifPushTitle">Phone &amp; Lock Screen Alerts</strong>
                 <span id="lblNotifPushHint">Get alerts in your phone panel even when the app is closed</span>
               </div>
-              <button type="button" class="notif-push-btn" id="btnNotifEnablePush">Enable</button>
+              <div class="notif-push-actions">
+                <button type="button" class="notif-push-btn notif-push-test-btn" id="btnNotifTestPush" style="display: none;" title="Sends a test pop-up alert in 4 seconds">Test 4s</button>
+                <a class="notif-push-btn" id="linkNotifOpenFullApp" href="#" target="_blank" rel="noopener noreferrer" style="display: none;">Open Full App</a>
+                <button type="button" class="notif-push-btn" id="btnNotifEnablePush">Enable</button>
+              </div>
             </div>
             <div class="notif-pop-list" id="notificationsList">
               <div class="notif-empty-state">Sign in to view plan expiry alerts, swap reminders &amp; studio updates.</div>
@@ -1216,6 +1220,7 @@
 
                 <div class="admin-upi-actions-row">
                   <button type="button" class="admin-btn-primary" id="btnAdminPublishBroadcast">Send Notice</button>
+                  <button type="button" class="admin-btn-secondary" id="btnAdminTestMyPush" title="Send a test pop-up alert to your own enabled device after 4 seconds">Test My Pop-Up (4s)</button>
                   <span class="admin-upi-status-text" id="lblAdminBroadcastStatus">Subscribers receive custom notices in their Bell &amp; enabled phone notification panels.</span>
                 </div>
               </div>
@@ -2607,7 +2612,11 @@
               <strong>Phone &amp; Desktop Push Alerts</strong>
               <span id="lblAccountPushStatus">Turn on OS notifications to receive studio notices even when this app is closed.</span>
             </div>
-            <button type="button" class="btn-qr-action account-push-btn" id="btnAccountTogglePush">Enable Alerts</button>
+            <div class="account-push-actions">
+              <button type="button" class="btn-qr-action" id="btnAccountTestPush" style="display: none;">Test Pop-Up (4s)</button>
+              <a class="btn-qr-action" id="linkAccountOpenFullApp" href="#" target="_blank" rel="noopener noreferrer" style="display: none;">Open Full App</a>
+              <button type="button" class="btn-qr-action account-push-btn" id="btnAccountTogglePush">Enable Alerts</button>
+            </div>
           </div>
 
           <div class="account-sync-bar" id="accountSyncActionBar">
@@ -3204,6 +3213,22 @@
     <div class="pwa-offline-pill" id="pwaOfflineIndicator" style="display: none;" role="status" aria-live="polite">
       <span class="pwa-offline-dot"></span>
       <span>Offline Mode — Cached gallery &amp; studio workspace active</span>
+    </div>
+
+    <!-- FLOATING OUTSIDE-APP POP-UP NOTIFICATION OPT-IN BANNER -->
+    <div class="push-optin-banner" id="pushOptInBanner" style="display: none;" role="region" aria-label="Enable Phone Pop-Up Notifications">
+      <div class="push-optin-icon" aria-hidden="true">
+        <svg style="width: 18px; height: 18px;"><use href="#icon-bell"></use></svg>
+      </div>
+      <div class="push-optin-copy">
+        <strong id="lblPushOptInTitle">Get Pop-Up Phone Alerts (Like WhatsApp)</strong>
+        <span id="lblPushOptInSub">Receive custom notices outside the app on your phone &amp; lock screen even when closed.</span>
+      </div>
+      <div class="push-optin-actions">
+        <a class="push-optin-cta" id="linkPushOptInOpenTab" href="#" target="_blank" rel="noopener noreferrer" style="display: none;">Open Full App</a>
+        <button type="button" class="push-optin-cta" id="btnPushOptInEnable">Turn On Alerts</button>
+        <button type="button" class="push-optin-dismiss" id="btnPushOptInDismiss" aria-label="Dismiss notification prompt">Later</button>
+      </div>
     </div>
 
     <!-- PINTEREST TOAST NOTIFICATION PILL -->

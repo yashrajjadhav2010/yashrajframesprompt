@@ -24,11 +24,13 @@ import {
   initPwaSupport,
   isWebPushSupported,
   needsIosHomeScreenForPush,
+  isEmbeddedFrame,
   getWebPushPermission,
   detectPushDeviceLabel,
   getExistingPushSubscription,
   subscribeToWebPush,
-  unsubscribeFromWebPush
+  unsubscribeFromWebPush,
+  showLocalSwNotification
 } from './src/lib/pwa.js';
 
 (function () {
@@ -270,6 +272,9 @@ import {
       subscribed: false,
       endpoint: '',
       loading: false,
+      testing: false,
+      optInDismissed: false,
+      poppedIds: new Set(),
       syncedUserId: ''
     },
     pinComments: {
@@ -388,6 +393,8 @@ import {
     notifPushBanner: document.getElementById('notifPushBanner'),
     lblNotifPushTitle: document.getElementById('lblNotifPushTitle'),
     lblNotifPushHint: document.getElementById('lblNotifPushHint'),
+    btnNotifTestPush: document.getElementById('btnNotifTestPush'),
+    linkNotifOpenFullApp: document.getElementById('linkNotifOpenFullApp'),
     btnNotifEnablePush: document.getElementById('btnNotifEnablePush'),
     btnMarkAllNotificationsRead: document.getElementById('btnMarkAllNotificationsRead'),
     btnCloseNotificationsPopover: document.getElementById('btnCloseNotificationsPopover'),
@@ -415,6 +422,8 @@ import {
     lblSyncState: document.getElementById('lblSyncState'),
     accountPushBar: document.getElementById('accountPushBar'),
     lblAccountPushStatus: document.getElementById('lblAccountPushStatus'),
+    btnAccountTestPush: document.getElementById('btnAccountTestPush'),
+    linkAccountOpenFullApp: document.getElementById('linkAccountOpenFullApp'),
     btnAccountTogglePush: document.getElementById('btnAccountTogglePush'),
     accountSyncActionBar: document.getElementById('accountSyncActionBar'),
     btnSyncLocalToCloud: document.getElementById('btnSyncLocalToCloud'),
@@ -788,6 +797,7 @@ import {
     selAdminBroadcastTone: document.getElementById('selAdminBroadcastTone'),
     chkAdminNoticeSendPush: document.getElementById('chkAdminNoticeSendPush'),
     btnAdminPublishBroadcast: document.getElementById('btnAdminPublishBroadcast'),
+    btnAdminTestMyPush: document.getElementById('btnAdminTestMyPush'),
     lblAdminBroadcastStatus: document.getElementById('lblAdminBroadcastStatus'),
     adminBroadcastsList: document.getElementById('adminBroadcastsList'),
 
@@ -922,7 +932,13 @@ import {
     lightboxCloseBtn: document.getElementById('lightboxCloseBtn'),
     lightboxImg: document.getElementById('lightboxImg'),
 
-    // Toast
+    // Floating Push Opt-In Banner & Toast
+    pushOptInBanner: document.getElementById('pushOptInBanner'),
+    lblPushOptInTitle: document.getElementById('lblPushOptInTitle'),
+    lblPushOptInSub: document.getElementById('lblPushOptInSub'),
+    linkPushOptInOpenTab: document.getElementById('linkPushOptInOpenTab'),
+    btnPushOptInEnable: document.getElementById('btnPushOptInEnable'),
+    btnPushOptInDismiss: document.getElementById('btnPushOptInDismiss'),
     toastContainer: document.getElementById('toastContainer')
   };
 
@@ -3703,14 +3719,59 @@ import {
     openExternalUrl(`https://wa.me/${APPROVAL_WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`);
   }
 
+  const SEEN_NOTIF_IDS_KEY = 'yashraj_seen_notif_ids_v1';
+
+  function readSeenNotifState() {
+    try {
+      const raw = localStorage.getItem(SEEN_NOTIF_IDS_KEY);
+      if (!raw) return { initialized: false, ids: new Set() };
+      const parsed = JSON.parse(raw);
+      return {
+        initialized: Boolean(parsed?.initialized),
+        ids: new Set(Array.isArray(parsed?.ids) ? parsed.ids.map(String) : [])
+      };
+    } catch {
+      return { initialized: false, ids: new Set() };
+    }
+  }
+
+  function markSeenNotifIds(ids = []) {
+    if (!Array.isArray(ids) || ids.length === 0) return;
+    try {
+      const current = readSeenNotifState();
+      const merged = [...current.ids];
+      ids.forEach((rawId) => {
+        const clean = String(rawId || '').trim();
+        if (clean && !current.ids.has(clean)) {
+          current.ids.add(clean);
+          merged.push(clean);
+        }
+      });
+      const trimmed = merged.slice(-150);
+      localStorage.setItem(SEEN_NOTIF_IDS_KEY, JSON.stringify({
+        initialized: true,
+        ids: trimmed
+      }));
+    } catch {
+      // ignore localStorage failure
+    }
+  }
+
   function updateWebPushUI() {
     const isSignedIn = typeof cloudSync !== 'undefined' && Boolean(cloudSync.user);
     const iosNeedsInstall = needsIosHomeScreenForPush() && !isWebPushSupported();
+    const embedded = isEmbeddedFrame();
     const supported = isWebPushSupported();
     const perm = state.push.permission || getWebPushPermission();
     const isDenied = perm === 'denied';
     const isSubscribed = Boolean(supported && perm === 'granted' && state.push.subscribed);
     const loading = Boolean(state.push.loading);
+    const testing = Boolean(state.push.testing);
+    const fullAppUrl = (typeof window !== 'undefined' && window.location) ? window.location.href : '/';
+
+    [dom.linkNotifOpenFullApp, dom.linkAccountOpenFullApp, dom.linkPushOptInOpenTab].forEach((linkEl) => {
+      if (linkEl) linkEl.href = fullAppUrl;
+    });
 
     // Bell Popover Banner
     if (dom.notifPushBanner) {
@@ -3718,25 +3779,35 @@ import {
     }
     if (dom.lblNotifPushTitle) {
       dom.lblNotifPushTitle.textContent = isSubscribed
-        ? 'Phone & Lock Screen Alerts Active'
-        : 'Phone & Lock Screen Alerts';
+        ? 'Outside-App Pop-Up Alerts Active'
+        : (embedded ? 'Open Full App for Phone Pop-Ups' : 'Phone & Lock Screen Alerts');
     }
     if (dom.lblNotifPushHint) {
       if (loading) {
         dom.lblNotifPushHint.textContent = 'Updating device alert settings...';
       } else if (iosNeedsInstall) {
-        dom.lblNotifPushHint.textContent = 'iPhone/iPad: Add to Home Screen first to enable background alerts';
+        dom.lblNotifPushHint.textContent = 'iPhone/iPad: Tap Share -> Add to Home Screen first to enable pop-up alerts';
+      } else if (embedded && !isSubscribed) {
+        dom.lblNotifPushHint.textContent = 'Preview frames block OS pop-ups. Tap Open Full App, then tap Turn On Alerts.';
       } else if (!supported) {
         dom.lblNotifPushHint.textContent = 'Push alerts require Chrome, Edge, Android, or installed iOS PWA';
       } else if (isDenied) {
-        dom.lblNotifPushHint.textContent = 'Blocked in browser site settings — allow Notifications to receive alerts';
+        dom.lblNotifPushHint.textContent = 'Blocked in browser site settings — allow Notifications to receive pop-up alerts';
       } else if (isSubscribed) {
-        dom.lblNotifPushHint.textContent = 'This device receives pop-up notices even when the app is closed';
+        dom.lblNotifPushHint.textContent = 'WhatsApp-style alerts active even when this app is closed';
       } else if (!isSignedIn) {
-        dom.lblNotifPushHint.textContent = 'Sign in & enable to receive notices on your phone panel';
+        dom.lblNotifPushHint.textContent = 'Sign in & enable to receive pop-up notices outside the app';
       } else {
-        dom.lblNotifPushHint.textContent = 'Get notices in your phone panel even when the app is closed';
+        dom.lblNotifPushHint.textContent = 'Get pop-up notices on your phone panel even when the app is closed';
       }
+    }
+    if (dom.linkNotifOpenFullApp) {
+      dom.linkNotifOpenFullApp.style.display = (embedded && !isSubscribed) ? 'inline-flex' : 'none';
+    }
+    if (dom.btnNotifTestPush) {
+      dom.btnNotifTestPush.style.display = isSubscribed ? 'inline-flex' : 'none';
+      dom.btnNotifTestPush.disabled = loading || testing;
+      dom.btnNotifTestPush.textContent = testing ? 'Sending 4s...' : 'Test 4s';
     }
     if (dom.btnNotifEnablePush) {
       dom.btnNotifEnablePush.disabled = loading || (!supported && !iosNeedsInstall);
@@ -3761,29 +3832,41 @@ import {
     if (dom.mobSheetPushStatus) {
       dom.mobSheetPushStatus.textContent = loading
         ? '...'
-        : (isSubscribed ? 'On' : (isDenied ? 'Blocked' : (iosNeedsInstall ? 'Install' : 'Off')));
+        : (isSubscribed ? 'On' : (isDenied ? 'Blocked' : (iosNeedsInstall ? 'Install' : (embedded ? 'Open Tab' : 'Off'))));
     }
     if (dom.mobSheetPushSub) {
       dom.mobSheetPushSub.textContent = isSubscribed
-        ? 'Active — alerts pop in your phone panel even when closed'
+        ? 'Active — pop-up alerts appear outside the app even when closed'
         : (iosNeedsInstall
           ? 'Add to Home Screen on iPhone/iPad to receive background alerts'
-          : 'Pop notices on your phone even when app is closed');
+          : (embedded
+            ? 'Open in full Chrome/Safari tab to allow phone pop-up alerts'
+            : 'Pop notices on your phone even when app is closed'));
     }
 
     // Account Modal Bar
     if (dom.lblAccountPushStatus) {
       if (iosNeedsInstall) {
         dom.lblAccountPushStatus.textContent = 'On iPhone/iPad, tap Share -> Add to Home Screen first, then turn on background alerts.';
+      } else if (embedded && !isSubscribed) {
+        dom.lblAccountPushStatus.textContent = 'Preview iframe detected: tap Open Full App in Chrome/Safari, then enable pop-up notifications.';
       } else if (!supported) {
         dom.lblAccountPushStatus.textContent = 'Background push notifications are not supported by this browser.';
       } else if (isDenied) {
         dom.lblAccountPushStatus.textContent = 'Notifications are currently blocked in your browser site permissions.';
       } else if (isSubscribed) {
-        dom.lblAccountPushStatus.textContent = 'Enabled on this device — admin notices and updates appear even when closed.';
+        dom.lblAccountPushStatus.textContent = 'Enabled on this device — WhatsApp-style notices pop in your phone/OS panel even when closed.';
       } else {
         dom.lblAccountPushStatus.textContent = 'Turn on OS notifications to receive studio notices even when this app is closed.';
       }
+    }
+    if (dom.linkAccountOpenFullApp) {
+      dom.linkAccountOpenFullApp.style.display = (embedded && !isSubscribed) ? 'inline-flex' : 'none';
+    }
+    if (dom.btnAccountTestPush) {
+      dom.btnAccountTestPush.style.display = isSubscribed ? 'inline-flex' : 'none';
+      dom.btnAccountTestPush.disabled = loading || testing;
+      dom.btnAccountTestPush.textContent = testing ? 'Sending in 4s...' : 'Test Pop-Up (4s)';
     }
     if (dom.btnAccountTogglePush) {
       dom.btnAccountTogglePush.disabled = loading || (!supported && !iosNeedsInstall);
@@ -3791,6 +3874,53 @@ import {
       dom.btnAccountTogglePush.textContent = loading
         ? 'Working...'
         : (isSubscribed ? 'Alerts On (Turn Off)' : (iosNeedsInstall ? 'iOS Setup Guide' : 'Enable Alerts'));
+    }
+
+    // Admin Broadcast Test Button
+    if (dom.btnAdminTestMyPush) {
+      dom.btnAdminTestMyPush.disabled = loading || testing;
+      if (testing) {
+        dom.btnAdminTestMyPush.textContent = 'Sending in 4s (Minimize Now)...';
+      } else if (isSubscribed) {
+        dom.btnAdminTestMyPush.textContent = 'Test My Pop-Up (4s)';
+      } else {
+        dom.btnAdminTestMyPush.textContent = 'Enable & Test Pop-Up (4s)';
+      }
+    }
+
+    // Floating Opt-In Banner (shown to signed-in users until enabled or dismissed)
+    if (dom.pushOptInBanner) {
+      const canShowBanner = isSignedIn
+        && !isSubscribed
+        && !state.push.optInDismissed
+        && (supported || iosNeedsInstall || embedded);
+      dom.pushOptInBanner.style.display = canShowBanner ? 'flex' : 'none';
+      if (canShowBanner) {
+        if (dom.lblPushOptInTitle) {
+          dom.lblPushOptInTitle.textContent = embedded
+            ? 'Open Full App for WhatsApp-Style Pop-Ups'
+            : (iosNeedsInstall ? 'Install App for Lock Screen Alerts' : 'Get Pop-Up Phone Alerts (Like WhatsApp)');
+        }
+        if (dom.lblPushOptInSub) {
+          dom.lblPushOptInSub.textContent = embedded
+            ? 'Embedded preview blocks OS notification permission. Open the full URL once, then tap Turn On Alerts.'
+            : (iosNeedsInstall
+              ? 'On iPhone/iPad, tap Share -> Add to Home Screen so custom notices pop on your lock screen.'
+              : (isDenied
+                ? 'Notifications are blocked in site settings. Allow notifications in Chrome/Safari settings for pop-ups.'
+                : 'Receive Admin custom notices outside the app on your phone & lock screen even when closed.'));
+        }
+        if (dom.linkPushOptInOpenTab) {
+          dom.linkPushOptInOpenTab.style.display = embedded ? 'inline-flex' : 'none';
+        }
+        if (dom.btnPushOptInEnable) {
+          dom.btnPushOptInEnable.style.display = embedded ? 'none' : 'inline-flex';
+          dom.btnPushOptInEnable.disabled = loading || isDenied;
+          dom.btnPushOptInEnable.textContent = loading
+            ? 'Working...'
+            : (iosNeedsInstall ? 'How to Install' : (isDenied ? 'Blocked in Settings' : 'Turn On Alerts'));
+        }
+      }
     }
   }
 
@@ -3904,6 +4034,48 @@ import {
     }
   }
 
+  async function handleSendTestWebPush() {
+    if (state.push.testing || state.push.loading) return;
+    if (typeof cloudSync === 'undefined' || !cloudSync.user) {
+      openClerkAuthModal('signIn');
+      showToast('Sign in first to test phone pop-up notifications.');
+      return;
+    }
+    if (!state.push.subscribed) {
+      await handleToggleWebPush();
+      if (!state.push.subscribed) return;
+    }
+
+    state.push.testing = true;
+    updateWebPushUI();
+    showToast('Sending WhatsApp-style pop-up in 4 seconds — minimize Chrome/app now to watch your notification panel!');
+
+    try {
+      const res = await cloudSync.sendTestWebPush(4);
+      if (res.ok && res.delivered > 0) {
+        showToast(`Pop-up sent to ${res.delivered} device${res.delivered === 1 ? '' : 's'}! Check your notification shade.`);
+        return;
+      }
+      const localShown = await showLocalSwNotification({
+        title: 'Yashraj Frames Live Pop-Up Test',
+        body: 'Notifications are active on this device. Real closed-app push will also pop here.',
+        tag: `yashraj-test-fallback-${Date.now()}`,
+        actionType: 'explore_home',
+        actionLabel: 'Open Studio'
+      });
+      if (res.error && !localShown) {
+        showToast(res.error);
+      } else if (localShown && !res.delivered) {
+        showToast(`Local OS pop-up shown (${res.error || 'Web Push service unreachable from this device'}).`);
+      } else {
+        showToast(res.error || 'Could not send test pop-up alert.');
+      }
+    } finally {
+      state.push.testing = false;
+      updateWebPushUI();
+    }
+  }
+
   function updateNotificationBadges() {
     const count = Math.max(0, Number(state.notifications.unreadCount) || 0);
     if (dom.badgeNotificationsCount) {
@@ -3954,9 +4126,41 @@ import {
     const res = await cloudSync.fetchNotifications();
     state.notifications.loading = false;
     if (res?.ok) {
-      state.notifications.items = Array.isArray(res.notifications) ? res.notifications : [];
+      const items = Array.isArray(res.notifications) ? res.notifications : [];
+      state.notifications.items = items;
       state.notifications.unreadCount = Number(res.unreadCount) || 0;
       updateNotificationBadges();
+
+      const seenState = readSeenNotifState();
+      if (seenState.initialized && document.hidden && getWebPushPermission() === 'granted') {
+        const recentCutoff = Date.now() - 20 * 60 * 1000;
+        items.forEach((item) => {
+          const itemId = String(item?.id || '').trim();
+          const createdMs = Date.parse(item?.createdAt || '') || 0;
+          if (
+            itemId &&
+            !item.read &&
+            !seenState.ids.has(itemId) &&
+            !state.push.poppedIds.has(itemId) &&
+            createdMs >= recentCutoff
+          ) {
+            state.push.poppedIds.add(itemId);
+            void showLocalSwNotification({
+              title: item.title || 'Yashraj Frames Notice',
+              body: item.message || '',
+              tag: itemId,
+              actionType: item.actionType || 'none',
+              actionLabel: item.actionLabel || 'Open Studio',
+              notifId: itemId
+            });
+          }
+        });
+      }
+      if (items.length > 0) {
+        markSeenNotifIds(items.map((n) => n?.id).filter(Boolean));
+      } else if (!seenState.initialized) {
+        markSeenNotifIds(['__init__']);
+      }
     }
     if (state.notifications.open) {
       renderNotificationsPopover();
@@ -7824,8 +8028,10 @@ Looking forward to welcoming you! Thank you.`);
 
     const pushSummary = sendPush
       ? (res.pushDelivered > 0
-        ? ` · ${res.pushDelivered} phone/desktop push alert${res.pushDelivered === 1 ? '' : 's'} delivered`
-        : ' · Saved to Bell (no opted-in push devices for this target yet)')
+        ? ` · ${res.pushDelivered} phone/desktop OS pop-up${res.pushDelivered === 1 ? '' : 's'} delivered`
+        : (res.deviceCount > 0 && res.pushError
+          ? ` · Saved to Bell (push delivery note: ${res.pushError})`
+          : ' · Saved to Bell only (0 enabled push devices yet — user must open full app & tap Turn On Alerts)'))
       : ' · Saved to Notification Bell only';
 
     const audienceLabel = targetType === 'user'
@@ -7840,7 +8046,11 @@ Looking forward to welcoming you! Thank you.`);
     }
     renderAdminBroadcastsSection();
     void loadNotifications(true);
-    showToast(`Notice sent to ${audienceLabel}!`);
+    showToast(
+      sendPush && res.pushDelivered > 0
+        ? `Sent & popped on ${res.pushDelivered} device${res.pushDelivered === 1 ? '' : 's'}!`
+        : `Notice sent to ${audienceLabel} (recipient must enable Alerts in full tab/PWA for OS pop-ups)`
+    );
   }
 
   async function handleDeleteAdminBroadcast(annId) {
@@ -10214,6 +10424,11 @@ Looking forward to welcoming you! Thank you.`);
         void handleToggleWebPush();
       });
     }
+    if (dom.btnAccountTestPush) {
+      dom.btnAccountTestPush.addEventListener('click', () => {
+        void handleSendTestWebPush();
+      });
+    }
     if (dom.btnSyncLocalToCloud) {
       dom.btnSyncLocalToCloud.addEventListener('click', async () => {
         if (!cloudSync.user || !cloudSync.supabase) {
@@ -10500,6 +10715,11 @@ Looking forward to welcoming you! Thank you.`);
         void handlePublishAdminBroadcast();
       });
     }
+    if (dom.btnAdminTestMyPush) {
+      dom.btnAdminTestMyPush.addEventListener('click', () => {
+        void handleSendTestWebPush();
+      });
+    }
     if (dom.adminBroadcastsList) {
       dom.adminBroadcastsList.addEventListener('click', (e) => {
         const delBtn = e.target.closest('[data-admin-del-broadcast]');
@@ -10519,6 +10739,27 @@ Looking forward to welcoming you! Thank you.`);
     if (dom.btnNotifEnablePush) {
       dom.btnNotifEnablePush.addEventListener('click', () => {
         void handleToggleWebPush();
+      });
+    }
+    if (dom.btnNotifTestPush) {
+      dom.btnNotifTestPush.addEventListener('click', () => {
+        void handleSendTestWebPush();
+      });
+    }
+    if (dom.btnPushOptInEnable) {
+      dom.btnPushOptInEnable.addEventListener('click', () => {
+        void handleToggleWebPush();
+      });
+    }
+    if (dom.btnPushOptInDismiss) {
+      dom.btnPushOptInDismiss.addEventListener('click', () => {
+        state.push.optInDismissed = true;
+        try {
+          sessionStorage.setItem('yashraj_push_optin_dismissed', '1');
+        } catch {
+          // ignore sessionStorage error
+        }
+        updateWebPushUI();
       });
     }
     if (dom.btnCloseNotificationsPopover) {
@@ -11662,6 +11903,11 @@ Looking forward to welcoming you! Thank you.`);
   // INITIALIZE APP
   // ==========================================================================
   function init() {
+    try {
+      state.push.optInDismissed = sessionStorage.getItem('yashraj_push_optin_dismissed') === '1';
+    } catch {
+      state.push.optInDismissed = false;
+    }
     loadStorage();
     updateHeaderAiIndicator();
     updateAccountAndSubscriptionUI();
@@ -11677,7 +11923,14 @@ Looking forward to welcoming you! Thank you.`);
       onSwReady: () => {
         void refreshWebPushStatus({ syncToCloud: true });
       },
-      onPushReceived: () => {
+      onPushReceived: (msg) => {
+        if (msg?.notifId) {
+          const cleanId = String(msg.notifId).trim();
+          if (cleanId) {
+            state.push.poppedIds.add(cleanId);
+            markSeenNotifIds([cleanId]);
+          }
+        }
         void loadNotifications(true);
       },
       onNotificationClick: (msg) => {
@@ -11698,6 +11951,18 @@ Looking forward to welcoming you! Thank you.`);
     void loadUpiConfig();
     void loadAdCampaign();
     void loadNotifications(true);
+
+    // Poll notifications periodically (30s) & on tab return so minimized/background tabs also raise OS pop-ups
+    setInterval(() => {
+      if (typeof cloudSync !== 'undefined' && cloudSync.user) {
+        void loadNotifications(true);
+      }
+    }, 30000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && typeof cloudSync !== 'undefined' && cloudSync.user) {
+        void loadNotifications(true);
+      }
+    });
 
     // Auto-lock access immediately if a timed validity period expires mid-session
     setInterval(() => {

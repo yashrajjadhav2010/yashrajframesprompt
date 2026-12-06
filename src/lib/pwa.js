@@ -34,6 +34,15 @@ export function needsIosHomeScreenForPush() {
   return detectIosDevice() && !detectStandaloneDisplay();
 }
 
+export function isEmbeddedFrame() {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
 export function getWebPushPermission() {
   if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
   return window.Notification.permission || 'default';
@@ -63,23 +72,27 @@ function urlBase64ToUint8Array(base64String) {
   return outputArray;
 }
 
-export async function getActiveSwRegistration(timeoutMs = 5000) {
+export async function getActiveSwRegistration(timeoutMs = 7000) {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
-  if (activeSwRegistration && activeSwRegistration.pushManager) {
+  if (activeSwRegistration && activeSwRegistration.active && activeSwRegistration.pushManager) {
     return activeSwRegistration;
   }
   try {
     const existing = await navigator.serviceWorker.getRegistration();
-    if (existing && existing.pushManager) {
+    if (existing && existing.active && existing.pushManager) {
       activeSwRegistration = existing;
       return existing;
     }
     const readyPromise = navigator.serviceWorker.ready;
     const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs));
     const reg = await Promise.race([readyPromise, timeoutPromise]);
-    if (reg && reg.pushManager) {
+    if (reg && reg.active && reg.pushManager) {
       activeSwRegistration = reg;
       return reg;
+    }
+    if (existing && existing.pushManager) {
+      activeSwRegistration = existing;
+      return existing;
     }
   } catch (err) {
     console.warn('Service worker registration lookup failed:', err);
@@ -90,12 +103,54 @@ export async function getActiveSwRegistration(timeoutMs = 5000) {
 export async function getExistingPushSubscription() {
   if (!isWebPushSupported()) return null;
   try {
-    const reg = await getActiveSwRegistration(3500);
+    const reg = await getActiveSwRegistration(4000);
     if (!reg || !reg.pushManager) return null;
     return await reg.pushManager.getSubscription();
   } catch (err) {
     console.warn('getExistingPushSubscription failed:', err);
     return null;
+  }
+}
+
+export async function showLocalSwNotification({
+  title = 'Yashraj Frames Studio',
+  body = '',
+  tag = '',
+  actionType = 'none',
+  actionLabel = 'Open Studio',
+  notifId = '',
+  url = '/'
+} = {}) {
+  if (getWebPushPermission() !== 'granted') return false;
+  try {
+    const reg = await getActiveSwRegistration(3500);
+    if (!reg || typeof reg.showNotification !== 'function') return false;
+    await reg.showNotification(String(title || 'Yashraj Frames Studio').slice(0, 80), {
+      body: String(body || '').slice(0, 240),
+      icon: '/pwa-192x192.png',
+      badge: '/pwa-192x192.png',
+      tag: String(tag || notifId || `yashraj-local-${Date.now()}`).slice(0, 64),
+      renotify: true,
+      requireInteraction: true,
+      silent: false,
+      vibrate: [240, 100, 240, 100, 240],
+      timestamp: Date.now(),
+      actions: [
+        {
+          action: 'open',
+          title: String(actionLabel || 'Open Studio').slice(0, 32)
+        }
+      ],
+      data: {
+        url: String(url || '/'),
+        actionType: String(actionType || 'none'),
+        notifId: String(notifId || '')
+      }
+    });
+    return true;
+  } catch (err) {
+    console.warn('showLocalSwNotification failed:', err);
+    return false;
   }
 }
 
@@ -128,6 +183,13 @@ export async function subscribeToWebPush(vapidPublicKey) {
     permission = await window.Notification.requestPermission();
   }
   if (permission !== 'granted') {
+    if (isEmbeddedFrame()) {
+      return {
+        ok: false,
+        reason: 'embedded_frame_blocked',
+        error: 'Preview frames block phone/browser pop-up permission. Open this app in a full Chrome/Safari tab or install it to your Home Screen, then tap Enable.'
+      };
+    }
     return {
       ok: false,
       reason: 'permission_denied',
@@ -137,7 +199,7 @@ export async function subscribeToWebPush(vapidPublicKey) {
     };
   }
 
-  const reg = await getActiveSwRegistration(6000);
+  const reg = await getActiveSwRegistration(8000);
   if (!reg || !reg.pushManager) {
     return {
       ok: false,

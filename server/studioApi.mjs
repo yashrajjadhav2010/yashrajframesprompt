@@ -1824,7 +1824,7 @@ async function resolveAdminDirectory(forceRefresh = false) {
           resolvedAnnouncements = anns;
         }
       }
-      const vk = adminUser?.public_metadata?.vapidKeys;
+      const vk = adminUser?.private_metadata?.vapidKeys || adminUser?.public_metadata?.vapidKeys;
       if (vk && typeof vk === 'object' && typeof vk.publicKey === 'string' && typeof vk.privateKey === 'string' && vk.publicKey && vk.privateKey) {
         resolvedVapidKeys = {
           publicKey: vk.publicKey.trim(),
@@ -1875,15 +1875,24 @@ async function ensureVapidKeys() {
     };
   }
 
-  // Generate persistent VAPID keys once and store in Admin Clerk public_metadata (private key never sent to browser)
+  // Generate persistent VAPID keys once and store in Admin Clerk private_metadata (never exposed to browser)
   const adminRes = await clerkRequest(`/users?email_address[]=${encodeURIComponent(ADMIN_EMAIL)}&limit=5`);
   const adminUser = Array.isArray(adminRes.data) && adminRes.data[0] ? adminRes.data[0] : null;
-  const existingVk = adminUser?.public_metadata?.vapidKeys;
+  const existingVk = adminUser?.private_metadata?.vapidKeys || adminUser?.public_metadata?.vapidKeys;
   if (existingVk?.publicKey && existingVk?.privateKey) {
     cachedAdminDir = {
       ...cachedAdminDir,
       vapidKeys: { publicKey: existingVk.publicKey, privateKey: existingVk.privateKey }
     };
+    if (adminUser?.id && !adminUser?.private_metadata?.vapidKeys && adminUser?.public_metadata?.vapidKeys) {
+      const nextPublic = { ...(adminUser.public_metadata || {}) };
+      delete nextPublic.vapidKeys;
+      const nextPrivate = { ...(adminUser.private_metadata || {}), vapidKeys: existingVk };
+      void clerkRequest(`/users/${encodeURIComponent(adminUser.id)}/metadata`, {
+        method: 'PATCH',
+        body: JSON.stringify({ public_metadata: nextPublic, private_metadata: nextPrivate })
+      });
+    }
     return {
       publicKey: existingVk.publicKey,
       privateKey: existingVk.privateKey,
@@ -1893,14 +1902,14 @@ async function ensureVapidKeys() {
 
   const generated = webpush.generateVAPIDKeys();
   if (adminUser?.id) {
-    const adminMeta = (adminUser.public_metadata && typeof adminUser.public_metadata === 'object')
-      ? { ...adminUser.public_metadata }
+    const adminPrivate = (adminUser.private_metadata && typeof adminUser.private_metadata === 'object')
+      ? { ...adminUser.private_metadata }
       : {};
     await clerkRequest(`/users/${encodeURIComponent(adminUser.id)}/metadata`, {
       method: 'PATCH',
       body: JSON.stringify({
-        public_metadata: {
-          ...adminMeta,
+        private_metadata: {
+          ...adminPrivate,
           vapidKeys: {
             publicKey: generated.publicKey,
             privateKey: generated.privateKey,
@@ -1927,17 +1936,17 @@ async function ensureVapidKeys() {
 async function dispatchWebPushToClerkUsers(clerkUsers = [], notificationPayload = {}) {
   const users = Array.isArray(clerkUsers) ? clerkUsers.filter(Boolean) : [];
   if (users.length === 0) {
-    return { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+    return { attempted: 0, delivered: 0, failed: 0, pruned: 0, firstError: '' };
   }
   let vapid;
   try {
     vapid = await ensureVapidKeys();
   } catch (err) {
     console.warn('[Yashraj Studio Push] Unable to load VAPID keys:', err?.message || err);
-    return { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+    return { attempted: 0, delivered: 0, failed: 0, pruned: 0, firstError: 'VAPID configuration unavailable' };
   }
   if (!vapid?.publicKey || !vapid?.privateKey) {
-    return { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+    return { attempted: 0, delivered: 0, failed: 0, pruned: 0, firstError: 'Missing VAPID keys' };
   }
 
   const actionMeta = resolveNotificationActionMeta(notificationPayload.actionType);
@@ -1947,8 +1956,9 @@ async function dispatchWebPushToClerkUsers(clerkUsers = [], notificationPayload 
     body: cleanPlainStudioText(notificationPayload.message || notificationPayload.body, 'New update in Yashraj Frames Studio.', 240),
     tone: String(notificationPayload.tone || 'gold'),
     actionType: actionMeta.actionType,
+    actionLabel: actionMeta.actionLabel,
     url: actionMeta.url,
-    tag: String(notificationPayload.tag || notificationPayload.id || 'yashraj-studio-notice')
+    tag: String(notificationPayload.tag || notificationPayload.id || `yashraj-studio-${Date.now()}`)
   });
 
   const tasks = [];
@@ -1963,6 +1973,7 @@ async function dispatchWebPushToClerkUsers(clerkUsers = [], notificationPayload 
           bodyJson,
           {
             TTL: 86400,
+            urgency: 'high',
             vapidDetails: {
               subject: vapid.subject,
               publicKey: vapid.publicKey,
@@ -1973,12 +1984,14 @@ async function dispatchWebPushToClerkUsers(clerkUsers = [], notificationPayload 
           () => ({ ok: true, userId: user.id, endpoint: sub.endpoint }),
           (err) => {
             const statusCode = Number(err?.statusCode) || 0;
+            const errMsg = cleanPlainStudioText(err?.body || err?.message, statusCode ? `HTTP ${statusCode}` : 'Push delivery failed', 120);
             if (statusCode === 404 || statusCode === 410) {
               const set = staleByUser.get(user.id) || new Set();
               set.add(sub.endpoint);
               staleByUser.set(user.id, set);
             }
-            return { ok: false, statusCode, userId: user.id, endpoint: sub.endpoint };
+            console.warn(`[Yashraj Studio Push] Send failed (${statusCode || 'ERR'}): ${errMsg}`);
+            return { ok: false, statusCode, error: errMsg, userId: user.id, endpoint: sub.endpoint };
           }
         )
       );
@@ -1986,15 +1999,19 @@ async function dispatchWebPushToClerkUsers(clerkUsers = [], notificationPayload 
   }
 
   if (tasks.length === 0) {
-    return { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+    return { attempted: 0, delivered: 0, failed: 0, pruned: 0, firstError: '' };
   }
 
   const settled = await Promise.all(tasks);
   let delivered = 0;
   let failed = 0;
+  let firstError = '';
   for (const item of settled) {
     if (item.ok) delivered += 1;
-    else failed += 1;
+    else {
+      failed += 1;
+      if (!firstError) firstError = item.error || (item.statusCode ? `HTTP ${item.statusCode}` : 'Push delivery failed');
+    }
   }
 
   let pruned = 0;
@@ -2026,7 +2043,8 @@ async function dispatchWebPushToClerkUsers(clerkUsers = [], notificationPayload 
     attempted: tasks.length,
     delivered,
     failed,
-    pruned
+    pruned,
+    firstError
   };
 }
 
@@ -3835,6 +3853,39 @@ export async function handleStudioApiRequest(req, res) {
     return true;
   }
 
+  if (pathname === '/api/push/test' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const delaySecRaw = Number(body.delaySec);
+    const delaySec = Number.isFinite(delaySecRaw) ? Math.max(0, Math.min(8, Math.round(delaySecRaw))) : 0;
+    const currentSubs = normalizeStoredPushSubscriptions(auth.user?.public_metadata?.pushSubscriptions);
+    if (currentSubs.length === 0) {
+      sendJson(res, 400, {
+        ok: false,
+        error: 'No device push subscription saved for this account yet. Tap Enable Alerts first.'
+      });
+      return true;
+    }
+    if (delaySec > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delaySec * 1000));
+    }
+    const pushStats = await dispatchWebPushToClerkUsers([auth.user], {
+      id: `test_${Date.now().toString(36)}`,
+      title: cleanPlainStudioText(body.title, 'Yashraj Frames · Pop-Up Alert Active', 64),
+      message: cleanPlainStudioText(body.message, 'Background notifications are working! Studio notices pop up here even when the app is closed.', 220),
+      tone: 'gold',
+      actionType: 'explore_home'
+    });
+    sendJson(res, 200, {
+      ok: pushStats.delivered > 0,
+      attempted: pushStats.attempted,
+      delivered: pushStats.delivered,
+      failed: pushStats.failed,
+      pruned: pushStats.pruned,
+      error: pushStats.delivered === 0 ? (pushStats.firstError || 'Push service did not accept the alert.') : ''
+    });
+    return true;
+  }
+
   // 15b. Unified Admin Custom Notification & Broadcast Sender (All / Tier / Specific User + Phone Web Push)
   if (pathname === '/api/admin/notifications/send' && method === 'POST') {
     if (!auth.isAdmin) {
@@ -3898,7 +3949,7 @@ export async function handleStudioApiRequest(req, res) {
       }
       const pushStats = sendPush
         ? await dispatchWebPushToClerkUsers([targetUser], notice)
-        : { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+        : { attempted: 0, delivered: 0, failed: 0, pruned: 0, firstError: '' };
 
       sendJson(res, 201, {
         ok: true,
@@ -3908,7 +3959,8 @@ export async function handleStudioApiRequest(req, res) {
         notice,
         deviceCount: pushStats.attempted,
         pushDelivered: pushStats.delivered,
-        pushFailed: pushStats.failed
+        pushFailed: pushStats.failed,
+        pushError: pushStats.firstError || ''
       });
       return true;
     }
@@ -3954,7 +4006,7 @@ export async function handleStudioApiRequest(req, res) {
 
       const pushStats = sendPush
         ? await dispatchWebPushToClerkUsers(matchedUsers, notice)
-        : { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+        : { attempted: 0, delivered: 0, failed: 0, pruned: 0, firstError: '' };
 
       sendJson(res, 201, {
         ok: true,
@@ -3964,7 +4016,8 @@ export async function handleStudioApiRequest(req, res) {
         notice,
         deviceCount: pushStats.attempted,
         pushDelivered: pushStats.delivered,
-        pushFailed: pushStats.failed
+        pushFailed: pushStats.failed,
+        pushError: pushStats.firstError || ''
       });
       return true;
     }
@@ -4007,7 +4060,7 @@ export async function handleStudioApiRequest(req, res) {
     const pushRecipients = allUsers.filter(u => normalizeStoredPushSubscriptions(u?.public_metadata?.pushSubscriptions).length > 0);
     const pushStats = sendPush
       ? await dispatchWebPushToClerkUsers(pushRecipients, created)
-      : { attempted: 0, delivered: 0, failed: 0, pruned: 0 };
+      : { attempted: 0, delivered: 0, failed: 0, pruned: 0, firstError: '' };
 
     sendJson(res, 201, {
       ok: true,
@@ -4018,7 +4071,8 @@ export async function handleStudioApiRequest(req, res) {
       announcements: nextList,
       deviceCount: pushStats.attempted,
       pushDelivered: pushStats.delivered,
-      pushFailed: pushStats.failed
+      pushFailed: pushStats.failed,
+      pushError: pushStats.firstError || ''
     });
     return true;
   }

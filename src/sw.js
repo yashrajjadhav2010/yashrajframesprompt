@@ -108,9 +108,10 @@ self.addEventListener('push', (event) => {
   const title = String(payload.title || 'Yashraj Frames Studio').slice(0, 80);
   const body = String(payload.body || payload.message || 'You have a new studio notification.').slice(0, 240);
   const actionType = String(payload.actionType || 'none').trim().toLowerCase();
+  const actionLabel = String(payload.actionLabel || '').trim().slice(0, 32);
   const notifId = String(payload.id || payload.notifId || '').trim();
   const targetUrl = sanitizeSameOriginPath(payload.url || (actionType && actionType !== 'none' ? `/?notifAction=${encodeURIComponent(actionType)}` : '/'));
-  const tag = String(payload.tag || notifId || 'yashraj-studio-alert').slice(0, 64);
+  const tag = String(payload.tag || notifId || `yashraj-studio-${Date.now()}`).slice(0, 64);
 
   const notificationOptions = {
     body,
@@ -118,8 +119,16 @@ self.addEventListener('push', (event) => {
     badge: '/pwa-192x192.png',
     tag,
     renotify: true,
-    vibrate: [160, 70, 160],
+    requireInteraction: true,
+    silent: false,
+    vibrate: [240, 100, 240, 100, 240],
     timestamp: Date.now(),
+    actions: [
+      {
+        action: 'open',
+        title: actionLabel || 'Open Studio'
+      }
+    ],
     data: {
       url: targetUrl,
       actionType,

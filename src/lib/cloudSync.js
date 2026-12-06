@@ -1319,6 +1319,29 @@ export class StudioCloudSync {
     };
   }
 
+  async sendTestWebPush(delaySec = 4) {
+    if (!this.user) {
+      return { ok: false, error: 'Sign in first to test phone & desktop push notifications' };
+    }
+    const res = await this.apiFetch('/api/push/test', {
+      method: 'POST',
+      body: { delaySec: Number(delaySec) || 0 }
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: res.data?.error || 'Could not send test push notification'
+      };
+    }
+    return {
+      ok: Boolean(res.data?.ok),
+      attempted: Number(res.data?.attempted) || 0,
+      delivered: Number(res.data?.delivered) || 0,
+      failed: Number(res.data?.failed) || 0,
+      error: res.data?.error || ''
+    };
+  }
+
   async sendAdminNotification(payload = {}) {
     if (!this.user || !this.isAdmin()) {
       return { ok: false, error: 'Sending notices is restricted to Studio Admin' };
@@ -1341,7 +1364,8 @@ export class StudioCloudSync {
       announcements: Array.isArray(res.data?.announcements) ? res.data.announcements : null,
       deviceCount: Number(res.data?.deviceCount) || 0,
       pushDelivered: Number(res.data?.pushDelivered) || 0,
-      pushFailed: Number(res.data?.pushFailed) || 0
+      pushFailed: Number(res.data?.pushFailed) || 0,
+      pushError: res.data?.pushError || ''
     };
   }
 
