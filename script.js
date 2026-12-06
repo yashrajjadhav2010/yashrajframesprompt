@@ -182,6 +182,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
       page0Cache: new Map()
     },
     freeTrialUsed: 0,
+    freeTrialCycle: 0,
     trialUnlockedPinIds: new Set(),
     adGate: {
       active: false,
@@ -648,6 +649,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
     btnAdminInspViewReceipt: document.getElementById('btnAdminInspViewReceipt'),
     adminInspNoteInput: document.getElementById('adminInspNoteInput'),
     btnAdminSaveNote: document.getElementById('btnAdminSaveNote'),
+    btnAdminInspAllotTrial: document.getElementById('btnAdminInspAllotTrial'),
     btnAdminInspApprove: document.getElementById('btnAdminInspApprove'),
     btnAdminInspPause: document.getElementById('btnAdminInspPause'),
     adminUserSpecificLogs: document.getElementById('adminUserSpecificLogs'),
@@ -1133,6 +1135,13 @@ import { initPwaSupport } from './src/lib/pwa.js';
     };
   }
 
+  function getActiveTrialCycle() {
+    if (typeof cloudSync !== 'undefined' && typeof cloudSync.getActivePlanMeta === 'function') {
+      return Math.max(0, Math.floor(Number(cloudSync.getActivePlanMeta().freeTrialCycle) || 0));
+    }
+    return 0;
+  }
+
   function getActiveTrialUserId() {
     if (typeof cloudSync !== 'undefined' && cloudSync.user && cloudSync.user.id) {
       return String(cloudSync.user.id).replace(/[^a-zA-Z0-9_-]/g, '');
@@ -1140,9 +1149,15 @@ import { initPwaSupport } from './src/lib/pwa.js';
     return '';
   }
 
-  function readFreeTrialCookie(userId = getActiveTrialUserId()) {
-    if (!userId) return 0;
-    const cookieKey = `${FREE_TRIAL_COOKIE_NAME}_${userId}`;
+  function getTrialStorageSuffix(userId = getActiveTrialUserId(), cycle = getActiveTrialCycle()) {
+    if (!userId) return '';
+    return cycle > 0 ? `${userId}_c${cycle}` : userId;
+  }
+
+  function readFreeTrialCookie(userId = getActiveTrialUserId(), cycle = getActiveTrialCycle()) {
+    const suffix = getTrialStorageSuffix(userId, cycle);
+    if (!suffix) return 0;
+    const cookieKey = `${FREE_TRIAL_COOKIE_NAME}_${suffix}`;
     try {
       const cookies = String(document.cookie || '').split(';');
       for (const item of cookies) {
@@ -1158,37 +1173,40 @@ import { initPwaSupport } from './src/lib/pwa.js';
     return 0;
   }
 
-  function loadFreeTrialUsed(userId = getActiveTrialUserId()) {
-    if (!userId) return 0;
+  function loadFreeTrialUsed(userId = getActiveTrialUserId(), cycle = getActiveTrialCycle()) {
+    const suffix = getTrialStorageSuffix(userId, cycle);
+    if (!suffix) return 0;
     let localCount = 0;
     try {
-      const raw = localStorage.getItem(`${STORAGE_KEYS.FREE_TRIAL_USES}_${userId}`);
+      const raw = localStorage.getItem(`${STORAGE_KEYS.FREE_TRIAL_USES}_${suffix}`);
       const parsed = Number(raw);
       if (Number.isFinite(parsed) && parsed >= 0) localCount = parsed;
     } catch {
       // Ignore storage errors
     }
-    const cookieCount = readFreeTrialCookie(userId);
+    const cookieCount = readFreeTrialCookie(userId, cycle);
     return Math.max(0, Math.min(FREE_TRIAL_LIMIT, Math.max(localCount, cookieCount)));
   }
 
-  function saveFreeTrialUsed(nextCount) {
+  function saveFreeTrialUsed(nextCount, cycle = getActiveTrialCycle()) {
     const userId = getActiveTrialUserId();
+    const suffix = getTrialStorageSuffix(userId, cycle);
     const clamped = Math.max(0, Math.min(FREE_TRIAL_LIMIT, Math.floor(Number(nextCount) || 0)));
-    if (!userId) {
+    if (!suffix) {
       state.freeTrialUsed = 0;
       return 0;
     }
-    const prevForUser = loadFreeTrialUsed(userId);
+    const prevForUser = loadFreeTrialUsed(userId, cycle);
     const merged = Math.max(prevForUser, clamped);
     state.freeTrialUsed = merged;
+    state.freeTrialCycle = cycle;
     try {
-      localStorage.setItem(`${STORAGE_KEYS.FREE_TRIAL_USES}_${userId}`, String(merged));
+      localStorage.setItem(`${STORAGE_KEYS.FREE_TRIAL_USES}_${suffix}`, String(merged));
     } catch {
       // Ignore storage quota errors
     }
     try {
-      document.cookie = `${FREE_TRIAL_COOKIE_NAME}_${userId}=${encodeURIComponent(String(merged))}; path=/; max-age=31536000; SameSite=Lax`;
+      document.cookie = `${FREE_TRIAL_COOKIE_NAME}_${suffix}=${encodeURIComponent(String(merged))}; path=/; max-age=31536000; SameSite=Lax`;
     } catch {
       // Ignore cookie write errors
     }
@@ -1304,11 +1322,17 @@ import { initPwaSupport } from './src/lib/pwa.js';
     }
 
     const userId = getActiveTrialUserId();
-    const cloudUsed = Number(cloudSync.getActivePlanMeta().freeTrialUsed) || 0;
-    const localUsed = loadFreeTrialUsed(userId);
+    const planMeta = cloudSync.getActivePlanMeta();
+    const trialCycle = Math.max(0, Math.floor(Number(planMeta.freeTrialCycle) || 0));
+    if (trialCycle !== state.freeTrialCycle) {
+      state.freeTrialCycle = trialCycle;
+      state.trialUnlockedPinIds.clear();
+    }
+    const cloudUsed = Number(planMeta.freeTrialUsed) || 0;
+    const localUsed = loadFreeTrialUsed(userId, trialCycle);
     const used = Math.max(0, Math.min(FREE_TRIAL_LIMIT, Math.max(localUsed, cloudUsed)));
     if (used !== state.freeTrialUsed || used > localUsed) {
-      saveFreeTrialUsed(used);
+      saveFreeTrialUsed(used, trialCycle);
     }
     const remaining = Math.max(0, FREE_TRIAL_LIMIT - used);
     const blockedByAccountStatus = Boolean(!isPaid && (access.status === 'paused' || access.isExpired));
@@ -2994,6 +3018,9 @@ import { initPwaSupport } from './src/lib/pwa.js';
     }
 
     // Header pill + Clerk UserButton mount
+    const isFreePlan = Boolean(user && plan.id === 'free');
+    const isPendingPaidRequest = Boolean(user && !isFreePlan && plan.status === 'pending' && !plan.isExpired);
+
     if (dom.lblHeaderPlanBadge) {
       if (!user) {
         dom.lblHeaderPlanBadge.textContent = 'Sign In';
@@ -3001,7 +3028,11 @@ import { initPwaSupport } from './src/lib/pwa.js';
         dom.lblHeaderPlanBadge.textContent = `${plan.name} · Paused`;
       } else if (plan.isExpired) {
         dom.lblHeaderPlanBadge.textContent = `${plan.name} · Expired`;
-      } else if (plan.status === 'pending') {
+      } else if (isFreePlan) {
+        dom.lblHeaderPlanBadge.textContent = trial.canUseTrial
+          ? `Free Trial · ${trial.remaining}/${trial.limit} Left`
+          : 'Free Trial · 0 Left';
+      } else if (isPendingPaidRequest) {
         dom.lblHeaderPlanBadge.textContent = `${plan.badge} · Pending`;
       } else if (adminAllowed) {
         dom.lblHeaderPlanBadge.textContent = `${plan.name} · Admin`;
@@ -3014,7 +3045,7 @@ import { initPwaSupport } from './src/lib/pwa.js';
     if (dom.btnHeaderAccount) {
       dom.btnHeaderAccount.classList.toggle('is-signed-in', Boolean(user));
       dom.btnHeaderAccount.classList.toggle('is-paused', Boolean(user && plan.status === 'paused'));
-      dom.btnHeaderAccount.classList.toggle('is-pending', Boolean(user && plan.status === 'pending'));
+      dom.btnHeaderAccount.classList.toggle('is-pending', isPendingPaidRequest);
     }
     if (dom.clerkUserButtonMount) {
       if (user && status.clerkConfigured) {
@@ -3043,9 +3074,11 @@ import { initPwaSupport } from './src/lib/pwa.js';
     if (dom.profileAvatarInitials) dom.profileAvatarInitials.textContent = initials;
     if (dom.profileDisplayName) dom.profileDisplayName.textContent = displayName;
     if (dom.profileHandleSubtitle) {
-      const subSuffix = isLocked
-        ? ` · ${plan.status === 'pending' ? 'Pending Admin Approval' : 'Subscription Paused'}`
-        : ` (${status.realtimeConnected ? 'Live Sync' : 'Cloud'})`;
+      const subSuffix = isFreePlan && !trial.blockedByAccountStatus
+        ? (trial.canUseTrial ? ` · ${trial.remaining}/${trial.limit} Ad Prompts Left` : ' · Free Trial Complete')
+        : (isLocked
+          ? ` · ${isPendingPaidRequest ? 'Pending Admin Approval' : 'Subscription Paused'}`
+          : ` (${status.realtimeConnected ? 'Live Sync' : 'Cloud'})`);
       dom.profileHandleSubtitle.textContent = user
         ? `${email || 'Clerk Verified'} · ${plan.name}${subSuffix}`
         : '@yashrajframes · Sign in to sync mobile & desktop';
@@ -3060,26 +3093,44 @@ import { initPwaSupport } from './src/lib/pwa.js';
     }
     if (dom.mobSheetAccountSub) {
       dom.mobSheetAccountSub.textContent = user
-        ? (isLocked
-          ? `${plan.status === 'pending' ? 'Pending Approval' : 'Paused by Admin'} · Prompts Locked`
-          : `${plan.name} · ${status.realtimeConnected ? 'Realtime sync active' : 'Cloud connected'}`)
+        ? (isFreePlan && !trial.blockedByAccountStatus
+          ? (trial.canUseTrial
+            ? `Free Trial · ${trial.remaining} of ${trial.limit} ad prompts left (No approval needed)`
+            : 'Free Trial complete · Choose a plan for ad-free access')
+          : (isLocked
+            ? `${isPendingPaidRequest ? 'Pending Approval' : 'Paused by Admin'} · Prompts Locked`
+            : `${plan.name} · ${status.realtimeConnected ? 'Realtime sync active' : 'Cloud connected'}`))
         : 'Sign in to sync styles from mobile & unlock Pro';
     }
     if (dom.mobSheetPlanBadge) {
       dom.mobSheetPlanBadge.textContent = user
-        ? (isLocked ? plan.status.toUpperCase() : plan.badge)
+        ? (isFreePlan && !trial.blockedByAccountStatus
+          ? (trial.canUseTrial ? `${trial.remaining}/${trial.limit} ADS` : 'TRIAL DONE')
+          : (isLocked ? plan.status.toUpperCase() : plan.badge))
         : 'Sign In';
     }
 
     // Account & Subscription Modal
     if (dom.modalPlanBadge) {
-      dom.modalPlanBadge.textContent = user && isLocked ? `${plan.badge} · ${plan.status.toUpperCase()}` : plan.badge;
+      if (user && isFreePlan && !trial.blockedByAccountStatus) {
+        dom.modalPlanBadge.textContent = trial.canUseTrial
+          ? `${plan.badge} · ${trial.remaining}/${trial.limit} LEFT`
+          : `${plan.badge} · COMPLETE`;
+      } else {
+        dom.modalPlanBadge.textContent = user && isLocked ? `${plan.badge} · ${plan.status.toUpperCase()}` : plan.badge;
+      }
     }
     if (dom.lblActivePlanCaption) {
-      const statusLabel = plan.status === 'paused' ? 'Paused' : (plan.status === 'pending' ? 'Pending Approval' : 'Active');
+      const statusLabel = plan.status === 'paused'
+        ? 'Paused'
+        : (isFreePlan
+          ? (trial.canUseTrial ? 'Active · With Ads (No approval needed)' : 'Free Trial Complete')
+          : (isPendingPaidRequest ? 'Pending Approval' : 'Active'));
       const scopeHint = plan.isAllAccess
         ? 'All Access (Unlimited)'
-        : (plan.promptLimit > 0 ? `${plan.selectedPromptIds.length}/${plan.promptLimit} Selected Prompts` : plan.categoryLabel);
+        : (plan.promptLimit > 0
+          ? `${plan.selectedPromptIds.length}/${plan.promptLimit} Selected Prompts`
+          : `${trial.remaining}/${trial.limit} Ad Prompts Left`);
       dom.lblActivePlanCaption.textContent = user
         ? `Current plan: ${plan.name} (${scopeHint}) · ${statusLabel}`
         : 'Sign in & choose a plan + billing duration';
@@ -3095,14 +3146,16 @@ import { initPwaSupport } from './src/lib/pwa.js';
     if (dom.accountStatusBanner) {
       if (user && isLocked) {
         dom.accountStatusBanner.style.display = 'flex';
-        dom.accountStatusBanner.classList.toggle('is-pending', plan.status === 'pending' && !plan.isExpired);
+        dom.accountStatusBanner.classList.toggle('is-pending', isPendingPaidRequest || (isFreePlan && trial.exhausted));
         if (dom.lblAccountStatusTitle) {
           if (plan.isExpired) {
             dom.lblAccountStatusTitle.textContent = 'Access Validity Expired — Renewal Needed';
-          } else if (plan.status === 'pending') {
+          } else if (plan.status === 'paused') {
+            dom.lblAccountStatusTitle.textContent = 'Access Paused — Prompts & Redirects Locked';
+          } else if (isPendingPaidRequest) {
             dom.lblAccountStatusTitle.textContent = 'Pending Manual Admin Approval';
           } else {
-            dom.lblAccountStatusTitle.textContent = 'Access Paused — Prompts & Redirects Locked';
+            dom.lblAccountStatusTitle.textContent = `Free Trial Complete (${trial.limit}/${trial.limit} Ad Prompts Used)`;
           }
         }
         if (dom.lblAccountStatusMsg) {
@@ -3114,10 +3167,12 @@ import { initPwaSupport } from './src/lib/pwa.js';
               expiresAt: plan.accessExpiresAt
             });
             dom.lblAccountStatusMsg.textContent = `${valSummary.text}. Your account has been automatically locked. Contact Studio Admin (${PUBLIC_CONTACT_EMAIL}) to extend your validity.`;
-          } else if (plan.status === 'pending') {
-            dom.lblAccountStatusMsg.textContent = `Your account is queued for manual verification by Studio Admin (${PUBLIC_CONTACT_EMAIL}). Once approved, your selected plan unlocks automatically.`;
-          } else {
+          } else if (plan.status === 'paused') {
             dom.lblAccountStatusMsg.textContent = `Prompt viewing, copying, and AI Auto Take redirects are disabled while paused. Contact Studio Admin (${PUBLIC_CONTACT_EMAIL}) to reactivate.`;
+          } else if (isPendingPaidRequest) {
+            dom.lblAccountStatusMsg.textContent = `Your ${plan.name} request is queued for manual verification by Studio Admin (${PUBLIC_CONTACT_EMAIL}). Once approved, your paid plan unlocks automatically.`;
+          } else {
+            dom.lblAccountStatusMsg.textContent = `You have used all ${trial.limit} ad-supported Free Trial prompts. Choose a Subscription Plan below starting at ₹29/month for ad-free access.`;
           }
         }
       } else {
@@ -3146,13 +3201,17 @@ import { initPwaSupport } from './src/lib/pwa.js';
         dom.lblUsageOrders.textContent = `${state.shopOrders.length} / ${plan.orderLimit}`;
       }
       if (dom.lblUsageValidity) {
-        const vSummary = formatValiditySummary({
-          isAdmin: plan.isAdmin,
-          status: plan.status,
-          isExpired: plan.isExpired,
-          expiresAt: plan.accessExpiresAt
-        });
-        dom.lblUsageValidity.textContent = vSummary.shortText;
+        if (isFreePlan && !plan.accessExpiresAt && !trial.blockedByAccountStatus) {
+          dom.lblUsageValidity.textContent = `${trial.remaining} / ${trial.limit} Ad Prompts`;
+        } else {
+          const vSummary = formatValiditySummary({
+            isAdmin: plan.isAdmin,
+            status: plan.status,
+            isExpired: plan.isExpired,
+            expiresAt: plan.accessExpiresAt
+          });
+          dom.lblUsageValidity.textContent = vSummary.shortText;
+        }
       }
       if (dom.lblSyncState) {
         dom.lblSyncState.textContent = status.supabaseConfigured
@@ -6390,8 +6449,20 @@ Looking forward to welcoming you! Thank you.`);
     const users = Array.isArray(state.admin.users) ? state.admin.users : [];
     const logs = Array.isArray(state.admin.logs) ? state.admin.logs : [];
 
-    const activeCount = users.filter(u => (u.plan_status || 'active') === 'active' || u.plan_status === 'trialing').length;
-    const pendingCount = users.filter(u => u.plan_status === 'pending').length;
+    const activeCount = users.filter(u =>
+      normalizePlanTier(u.plan_tier) !== 'free' &&
+      ((u.plan_status || 'active') === 'active' || u.plan_status === 'trialing') &&
+      !u.is_expired
+    ).length;
+    const trialCount = users.filter(u =>
+      normalizePlanTier(u.plan_tier) === 'free' &&
+      (u.plan_status || 'active') !== 'paused' &&
+      !u.is_expired
+    ).length;
+    const pendingCount = users.filter(u =>
+      normalizePlanTier(u.plan_tier) !== 'free' &&
+      u.plan_status === 'pending'
+    ).length;
     const pausedCount = users.filter(u => u.plan_status === 'paused').length;
     const totalCopies = users.reduce((acc, u) => acc + (Number(u.prompt_copy_count) || 0), 0);
     const totalRedirects = users.reduce((acc, u) => acc + (Number(u.ai_redirect_count) || 0), 0);
@@ -6402,7 +6473,7 @@ Looking forward to welcoming you! Thank you.`);
     }
     if (dom.adminKpiTotalUsers) dom.adminKpiTotalUsers.textContent = String(users.length);
     if (dom.adminKpiActiveUsers) dom.adminKpiActiveUsers.textContent = String(activeCount);
-    if (dom.adminKpiPendingSub) dom.adminKpiPendingSub.textContent = `${pendingCount} pending approval`;
+    if (dom.adminKpiPendingSub) dom.adminKpiPendingSub.textContent = `${pendingCount} pending · ${trialCount} free trial`;
     if (dom.adminKpiPausedUsers) dom.adminKpiPausedUsers.textContent = String(pausedCount);
     if (dom.adminKpiTotalCopies) dom.adminKpiTotalCopies.textContent = totalCopies.toLocaleString('en-IN');
     if (dom.adminKpiRedirectsSub) dom.adminKpiRedirectsSub.textContent = `${totalRedirects.toLocaleString('en-IN')} AI Auto Take redirects`;
@@ -6443,17 +6514,30 @@ Looking forward to welcoming you! Thank you.`);
         dom.adminUsersTableBody.innerHTML = filteredUsers.map(u => {
           const status = u.plan_status || 'active';
           const tier = normalizePlanTier(u.plan_tier);
+          const isFreeTier = tier === 'free';
           const isSelfAdmin = String(u.email || '').trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
           const isSelected = state.admin.selectedUserId === u.user_id;
           const displayName = u.full_name || (u.email ? u.email.split('@')[0] : 'Studio Member');
           const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || 'U';
-          const statusText = u.is_expired ? 'Expired' : (status === 'paused' ? 'Paused' : (status === 'pending' ? 'Pending' : 'Active'));
+          const freeUsed = Math.max(0, Math.min(FREE_TRIAL_LIMIT, Number(u.free_trial_used) || 0));
+          const freeLeft = Math.max(0, FREE_TRIAL_LIMIT - freeUsed);
+          const statusText = u.is_expired
+            ? 'Expired'
+            : (status === 'paused'
+              ? 'Paused'
+              : (isFreeTier ? 'Ad Trial' : (status === 'pending' ? 'Pending' : 'Active')));
           const validityMeta = formatValiditySummary({
             isAdmin: isSelfAdmin,
             status,
             isExpired: Boolean(u.is_expired),
             expiresAt: u.access_expires_at || u.current_period_end || null
           });
+          const statusSubText = (isFreeTier && !u.is_expired && status !== 'paused')
+            ? `${freeLeft}/${FREE_TRIAL_LIMIT} left · With Ads (No approval)`
+            : validityMeta.shortText;
+          const statusSubTone = (isFreeTier && !u.is_expired && status !== 'paused')
+            ? (freeLeft > 0 ? 'active' : 'warn')
+            : validityMeta.tone;
           const proofDurationKey = u.payment_proof?.billingDuration
             ? normalizeBillingDuration(u.payment_proof.billingDuration)
             : '';
@@ -6479,8 +6563,8 @@ Looking forward to welcoming you! Thank you.`);
                 </div>
               </td>
               <td>
-                <select class="admin-tier-select" data-admin-tier-user="${escapeHtml(u.user_id)}" aria-label="Change plan tier for ${escapeHtml(u.email || u.user_id)}">
-                  <option value="free" ${tier === 'free' ? 'selected' : ''}>Free Trial</option>
+                <select class="admin-tier-select" data-admin-tier-user="${escapeHtml(u.user_id)}" ${isSelfAdmin ? 'disabled' : ''} aria-label="Change plan tier for ${escapeHtml(u.email || u.user_id)}">
+                  <option value="free" ${tier === 'free' ? 'selected' : ''}>Free Trial (5 Ads)</option>
                   <option value="starter" ${tier === 'starter' ? 'selected' : ''}>STARTER PLAN (10)</option>
                   <option value="creator" ${tier === 'creator' ? 'selected' : ''}>CREATOR PLAN (30)</option>
                   <option value="artist" ${tier === 'artist' ? 'selected' : ''}>ARTIST PLAN (50)</option>
@@ -6489,8 +6573,8 @@ Looking forward to welcoming you! Thank you.`);
               </td>
               <td>
                 <div class="admin-status-cell">
-                  <span class="admin-status-tag status-${escapeHtml(u.is_expired ? 'paused' : status)}">${escapeHtml(statusText)}</span>
-                  <span class="admin-validity-sub validity-${escapeHtml(validityMeta.tone)}">${escapeHtml(validityMeta.shortText)}</span>
+                  <span class="admin-status-tag status-${escapeHtml(u.is_expired ? 'paused' : (isFreeTier && status !== 'paused' ? 'active' : status))}">${escapeHtml(statusText)}</span>
+                  <span class="admin-validity-sub validity-${escapeHtml(statusSubTone)}">${escapeHtml(statusSubText)}</span>
                 </div>
               </td>
               <td class="num-col"><strong>${Number(u.prompt_copy_count) || 0}</strong></td>
@@ -6498,7 +6582,16 @@ Looking forward to welcoming you! Thank you.`);
               <td>${escapeHtml(formatRelativeTime(u.last_active_at || u.updated_at || u.created_at))}</td>
               <td class="actions-col">
                 <div class="admin-row-actions">
-                  ${isSelfAdmin ? '' : `
+                  ${isSelfAdmin ? '' : (isFreeTier ? `
+                    <button
+                      type="button"
+                      class="admin-btn-trial"
+                      data-admin-allot-trial="${escapeHtml(u.user_id)}"
+                      title="Allot / reset 5 fresh ad-supported Free Trial prompts (no approval needed)"
+                    >
+                      <span>${(freeUsed > 0 || status === 'paused') ? 'Reset 5 Trial' : 'Allot Trial'}</span>
+                    </button>
+                  ` : `
                     <select class="admin-validity-select" data-admin-validity-user="${escapeHtml(u.user_id)}" aria-label="Select access validity for ${escapeHtml(u.email || u.user_id)}">
                       <option value="7d" ${rowPreset === '7d' ? 'selected' : ''}>7 Days</option>
                       <option value="30d" ${rowPreset === '30d' ? 'selected' : ''}>1 Month</option>
@@ -6507,17 +6600,16 @@ Looking forward to welcoming you! Thank you.`);
                       <option value="365d" ${rowPreset === '365d' ? 'selected' : ''}>1 Year</option>
                       <option value="lifetime" ${rowPreset === 'lifetime' ? 'selected' : ''}>Lifetime</option>
                     </select>
-                  `}
-                  <button
-                    type="button"
-                    class="admin-btn-approve"
-                    data-admin-approve="${escapeHtml(u.user_id)}"
-                    ${isSelfAdmin ? 'disabled' : ''}
-                    title="${status === 'active' ? 'Apply updated validity / renew access' : 'Approve with selected validity & unlock prompts'}"
-                  >
-                    <svg style="width: 13px; height: 13px;"><use href="#icon-check"></use></svg>
-                    <span>${status === 'active' ? 'Renew' : 'Approve'}</span>
-                  </button>
+                    <button
+                      type="button"
+                      class="admin-btn-approve"
+                      data-admin-approve="${escapeHtml(u.user_id)}"
+                      title="${status === 'active' ? 'Apply updated validity / renew access' : 'Approve with selected validity & unlock prompts'}"
+                    >
+                      <svg style="width: 13px; height: 13px;"><use href="#icon-check"></use></svg>
+                      <span>${status === 'active' ? 'Renew' : 'Approve'}</span>
+                    </button>
+                  `)}
                   <button
                     type="button"
                     class="admin-btn-pause"
@@ -6549,12 +6641,15 @@ Looking forward to welcoming you! Thank you.`);
         const st = selectedUser.plan_status || 'active';
         const isSelf = String(selectedUser.email || '').trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
         const inspTier = normalizePlanTier(selectedUser.plan_tier);
+        const inspFreeLeft = Math.max(0, FREE_TRIAL_LIMIT - (Number(selectedUser.free_trial_used) || 0));
         if (dom.adminInspectorSub) dom.adminInspectorSub.textContent = getPlanDisplayName(inspTier);
         if (dom.adminInspName) dom.adminInspName.textContent = selectedUser.full_name || 'Studio Subscriber';
         if (dom.adminInspEmail) dom.adminInspEmail.textContent = selectedUser.email || selectedUser.user_id;
         if (dom.adminInspStatusTag) {
-          dom.adminInspStatusTag.className = `admin-status-tag status-${selectedUser.is_expired ? 'paused' : st}`;
-          dom.adminInspStatusTag.textContent = selectedUser.is_expired ? 'Expired' : (st === 'paused' ? 'Paused' : (st === 'pending' ? 'Pending' : 'Active'));
+          dom.adminInspStatusTag.className = `admin-status-tag status-${selectedUser.is_expired ? 'paused' : (inspTier === 'free' && st !== 'paused' ? 'active' : st)}`;
+          dom.adminInspStatusTag.textContent = selectedUser.is_expired
+            ? 'Expired'
+            : (st === 'paused' ? 'Paused' : (inspTier === 'free' ? 'Ad Trial' : (st === 'pending' ? 'Pending' : 'Active')));
         }
         if (dom.adminInspCopies) dom.adminInspCopies.textContent = String(Number(selectedUser.prompt_copy_count) || 0);
         if (dom.adminInspRedirects) dom.adminInspRedirects.textContent = String(Number(selectedUser.ai_redirect_count) || 0);
@@ -6567,8 +6662,13 @@ Looking forward to welcoming you! Thank you.`);
           expiresAt: selectedUser.access_expires_at || selectedUser.current_period_end || null
         });
         if (dom.adminInspExpiryReadout) {
-          dom.adminInspExpiryReadout.textContent = inspValidity.text;
-          dom.adminInspExpiryReadout.className = `admin-validity-readout validity-${inspValidity.tone}`;
+          if (inspTier === 'free' && !selectedUser.is_expired && st !== 'paused') {
+            dom.adminInspExpiryReadout.textContent = `${inspFreeLeft}/${FREE_TRIAL_LIMIT} Free Trial prompts left (With Ads · No approval)`;
+            dom.adminInspExpiryReadout.className = `admin-validity-readout validity-${inspFreeLeft > 0 ? 'active' : 'warn'}`;
+          } else {
+            dom.adminInspExpiryReadout.textContent = inspValidity.text;
+            dom.adminInspExpiryReadout.className = `admin-validity-readout validity-${inspValidity.tone}`;
+          }
         }
         if (dom.adminInspValiditySelect) {
           const proofDur = selectedUser.payment_proof?.billingDuration
@@ -6683,9 +6783,18 @@ Looking forward to welcoming you! Thank you.`);
           }
         }
         if (dom.adminInspNoteInput) dom.adminInspNoteInput.value = selectedUser.admin_note || '';
+        if (dom.btnAdminInspAllotTrial) {
+          dom.btnAdminInspAllotTrial.disabled = isSelf;
+          const inspUsed = Number(selectedUser.free_trial_used) || 0;
+          dom.btnAdminInspAllotTrial.textContent = inspTier === 'free'
+            ? (inspUsed > 0 || st === 'paused' ? 'Reset 5 Trial' : 'Allot Trial')
+            : 'Allot Free Trial';
+        }
         if (dom.btnAdminInspApprove) {
-          dom.btnAdminInspApprove.disabled = isSelf;
-          dom.btnAdminInspApprove.textContent = st === 'active' ? 'Renew' : 'Approve';
+          dom.btnAdminInspApprove.disabled = isSelf || inspTier === 'free';
+          dom.btnAdminInspApprove.textContent = inspTier === 'free'
+            ? 'Paid Plan Only'
+            : (st === 'active' ? 'Renew' : 'Approve');
         }
         if (dom.btnAdminInspPause) dom.btnAdminInspPause.disabled = st === 'paused' || isSelf;
 
@@ -7048,8 +7157,32 @@ Looking forward to welcoming you! Thank you.`);
     showToast(`Access validity updated: ${vBadge.text}`);
   }
 
+  async function handleAdminAllotTrial(userId) {
+    if (!isAdminUser() || !userId) return;
+    const res = await cloudSync.adminUpdateSubscription(userId, {
+      plan_tier: 'free',
+      plan_status: 'active',
+      allot_free_trial: true
+    });
+    if (!res.ok) {
+      showToast(`Free Trial allotment failed: ${res.error || 'Error'}`);
+      renderAdminDashboard();
+      return;
+    }
+    const idx = state.admin.users.findIndex(u => u.user_id === userId);
+    if (idx >= 0 && res.row) {
+      state.admin.users[idx] = { ...state.admin.users[idx], ...res.row };
+    }
+    renderAdminDashboard();
+    showToast('Allotted Free Trial (5 ad-supported prompts · No admin approval needed)');
+  }
+
   async function handleAdminTierChange(userId, nextTier) {
     if (!isAdminUser() || !userId || !nextTier) return;
+    if (nextTier === 'free') {
+      await handleAdminAllotTrial(userId);
+      return;
+    }
     const res = await cloudSync.adminUpdateSubscription(userId, { plan_tier: nextTier });
     if (!res.ok) {
       showToast(`Tier update failed: ${res.error || 'Error'}`);
@@ -7061,7 +7194,7 @@ Looking forward to welcoming you! Thank you.`);
       state.admin.users[idx] = { ...state.admin.users[idx], ...res.row };
     }
     renderAdminDashboard();
-    showToast(`Plan updated to ${getPlanDisplayName(nextTier)}`);
+    showToast(`Plan updated to ${getPlanDisplayName(nextTier)} (${res.row?.plan_status === 'pending' ? 'Click Approve to activate' : 'Updated'})`);
   }
 
   async function handleAdminSaveNote() {
@@ -9493,6 +9626,12 @@ Looking forward to welcoming you! Thank you.`);
     }
     if (dom.adminUsersTableBody) {
       dom.adminUsersTableBody.addEventListener('click', (e) => {
+        const allotBtn = e.target.closest('[data-admin-allot-trial]');
+        if (allotBtn) {
+          e.stopPropagation();
+          void handleAdminAllotTrial(allotBtn.getAttribute('data-admin-allot-trial'));
+          return;
+        }
         const approveBtn = e.target.closest('[data-admin-approve]');
         if (approveBtn) {
           e.stopPropagation();
@@ -9551,6 +9690,11 @@ Looking forward to welcoming you! Thank you.`);
         }
         renderAdminDashboard();
         showToast('Monthly prompt selection lock reset for subscriber');
+      });
+    }
+    if (dom.btnAdminInspAllotTrial) {
+      dom.btnAdminInspAllotTrial.addEventListener('click', () => {
+        if (state.admin.selectedUserId) void handleAdminAllotTrial(state.admin.selectedUserId);
       });
     }
     if (dom.btnAdminInspApprove) {

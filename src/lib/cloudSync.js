@@ -852,8 +852,9 @@ export class StudioCloudSync {
     const isAdmin = this.isAdmin();
     const rawTier = (this.subscription && this.subscription.plan_tier) || pubMeta.planTier || 'free';
     const tier = isAdmin ? 'pro_elite' : normalizePlanTier(rawTier);
+    const isFreeTrial = !isAdmin && tier === 'free';
     const base = PLAN_CATALOG[tier] || PLAN_CATALOG.free;
-    const defaultStatus = isAdmin ? 'active' : 'pending';
+    const defaultStatus = (isAdmin || isFreeTrial) ? 'active' : 'pending';
     const accessExpiresAt = isAdmin
       ? null
       : (this.subscription?.access_expires_at ?? this.subscription?.current_period_end ?? pubMeta.accessExpiresAt ?? null);
@@ -862,9 +863,10 @@ export class StudioCloudSync {
       Boolean(this.subscription?.is_expired) ||
       (Boolean(accessExpiresAt) && Number.isFinite(expiresMs) && expiresMs <= Date.now())
     );
-    const baseStatus = (this.subscription && this.subscription.plan_status) || pubMeta.planStatus || defaultStatus;
+    const baseStatusRaw = (this.subscription && this.subscription.plan_status) || pubMeta.planStatus || defaultStatus;
+    const baseStatus = (isFreeTrial && baseStatusRaw === 'pending') ? 'active' : baseStatusRaw;
     const rawStatus = (isExpired && baseStatus === 'active') ? 'pending' : baseStatus;
-    const isAccessAllowed = isAdmin || (rawStatus === 'active' && !isExpired);
+    const isAccessAllowed = isAdmin || (!isFreeTrial && rawStatus === 'active' && !isExpired);
     const billingDuration = normalizeBillingDuration(
       this.subscription?.billing_duration || pubMeta.billingDuration || pubMeta.paymentProof?.billingDuration || '1m'
     );
@@ -903,18 +905,23 @@ export class StudioCloudSync {
       canModifySelection,
       status: rawStatus,
       isAdmin,
+      isFreeTrial,
       isExpired,
       isAccessAllowed,
       accessExpiresAt,
       validityLabel: isAdmin
         ? 'Lifetime (Admin)'
-        : (this.subscription?.validity_label || pubMeta.validityLabel || (accessExpiresAt ? 'Timed Access' : 'Lifetime')),
+        : (isFreeTrial && !accessExpiresAt
+          ? 'Ad Trial (5 Prompts)'
+          : (this.subscription?.validity_label || pubMeta.validityLabel || (accessExpiresAt ? 'Timed Access' : 'Lifetime'))),
       validityPreset: this.subscription?.validity_preset || pubMeta.validityPreset || (accessExpiresAt ? 'custom' : 'lifetime'),
       styleLimit: Number(this.subscription?.style_limit) || base.styleLimit,
       orderLimit: Number(this.subscription?.order_limit) || base.orderLimit,
       promptCopyCount: Number(this.subscription?.prompt_copy_count ?? pubMeta.promptCopyCount) || 0,
       aiRedirectCount: Number(this.subscription?.ai_redirect_count ?? pubMeta.aiRedirectCount) || 0,
       freeTrialUsed: Number(this.subscription?.free_trial_used ?? pubMeta.freeTrialUsed) || 0,
+      freeTrialCycle: Number(this.subscription?.free_trial_cycle ?? pubMeta.freeTrialCycle) || 0,
+      freeTrialAllottedAt: this.subscription?.free_trial_allotted_at || pubMeta.freeTrialAllottedAt || null,
       lastPromptTitle: this.subscription?.last_prompt_title || pubMeta.lastPromptTitle || '',
       adminNote: this.subscription?.admin_note || pubMeta.adminNote || '',
       approvedAt: this.subscription?.approved_at || pubMeta.approvedAt || null,
@@ -925,12 +932,20 @@ export class StudioCloudSync {
 
   async refreshSubscriptionFromServer() {
     if (!this.user) return null;
-    const prevAllowed = this.isAdmin() || this.subscription?.plan_status === 'active';
+    const prevAllowed = this.isAdmin() || (
+      this.subscription?.plan_tier !== 'free' &&
+      this.subscription?.plan_status === 'active' &&
+      !this.subscription?.is_expired
+    );
     const hadSubscription = Boolean(this.subscription);
     const res = await this.apiFetch('/api/subscription/status');
     if (res.ok && res.data?.subscription) {
       this.subscription = res.data.subscription;
-      const nextAllowed = this.isAdmin() || this.subscription?.plan_status === 'active';
+      const nextAllowed = this.isAdmin() || (
+        this.subscription?.plan_tier !== 'free' &&
+        this.subscription?.plan_status === 'active' &&
+        !this.subscription?.is_expired
+      );
       this.notifyAuthChange();
       if (hadSubscription && prevAllowed !== nextAllowed && typeof this.callbacks.onAccessUnlocked === 'function') {
         this.callbacks.onAccessUnlocked();
@@ -1295,7 +1310,11 @@ export class StudioCloudSync {
       await this.refreshSubscriptionFromServer();
 
       // 2. Fetch first page of shared studio styles ONLY if user can unlock prompts OR initial styles haven't loaded yet
-      const canUnlock = this.isAdmin() || this.subscription?.plan_status === 'active';
+      const canUnlock = this.isAdmin() || (
+        this.subscription?.plan_tier !== 'free' &&
+        this.subscription?.plan_status === 'active' &&
+        !this.subscription?.is_expired
+      );
       const shouldFetchUnlockedStyles = canUnlock || this.lastStylePromptUnlocked === null;
       const sharedPromise = shouldFetchUnlockedStyles
         ? this.fetchSharedStyles({ limit: 12, offset: 0 })

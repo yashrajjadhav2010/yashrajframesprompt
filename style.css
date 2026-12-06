@@ -7544,7 +7544,8 @@ body.subscription-locked #btnFramingAiTake {
 }
 
 .admin-btn-approve,
-.admin-btn-pause {
+.admin-btn-pause,
+.admin-btn-trial {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -7559,6 +7560,17 @@ body.subscription-locked #btnFramingAiTake {
   white-space: nowrap;
   border: 1px solid transparent;
   transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.admin-btn-trial {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #FCD34D;
+}
+
+.admin-btn-trial:hover:not(:disabled) {
+  background: #D97706;
+  color: #FFFFFF;
 }
 
 .admin-btn-approve {
@@ -7584,7 +7596,8 @@ body.subscription-locked #btnFramingAiTake {
 }
 
 .admin-btn-approve:disabled,
-.admin-btn-pause:disabled {
+.admin-btn-pause:disabled,
+.admin-btn-trial:disabled {
   opacity: 0.35;
   cursor: default;
 }

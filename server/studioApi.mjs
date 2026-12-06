@@ -1219,6 +1219,7 @@ function mapSupabaseStatusBack(supaStatus, metaStatus, isAdmin = false) {
   }
   if (metaStatus === 'trialing') return 'pending';
   if (metaStatus === 'canceled' || metaStatus === 'past_due') return 'paused';
+  if (supaStatus === 'active') return 'active';
   if (supaStatus === 'canceled' || supaStatus === 'past_due') return 'paused';
   if (supaStatus === 'trialing' || supaStatus === 'pending') return 'pending';
   return 'pending';
@@ -1310,6 +1311,7 @@ function buildMergedSubscriber(clerkUser, supaRow = null, styleCount = 0, orderC
   );
 
   const hasExplicitNullExpiry = meta.accessExpiresAt === null;
+  const isFreeTrialTier = !isTargetAdmin && tier === 'free';
   const rawExpiresAt = isTargetAdmin || hasExplicitNullExpiry
     ? null
     : ((typeof meta.accessExpiresAt === 'string' && meta.accessExpiresAt)
@@ -1319,13 +1321,17 @@ function buildMergedSubscriber(clerkUser, supaRow = null, styleCount = 0, orderC
   const expiresMs = rawExpiresAt ? Date.parse(rawExpiresAt) : NaN;
   const isPastExpiry = !isTargetAdmin && Boolean(rawExpiresAt) && Number.isFinite(expiresMs) && expiresMs <= Date.now();
   const isExpired = isPastExpiry && baseStatus === 'active';
-  const effectiveStatus = isExpired ? 'pending' : baseStatus;
+  // Free Trial runs immediately with 21s ads and never waits for manual admin approval
+  const effectiveStatus = isExpired
+    ? 'pending'
+    : (isFreeTrialTier && baseStatus === 'pending' ? 'active' : baseStatus);
 
   const billingDuration = normalizeBillingDuration(
     meta.billingDuration || meta.paymentProof?.billingDuration || '1m'
   );
   const isAllAccess = Boolean(isTargetAdmin || planDef.allAccess);
   const promptLimit = isAllAccess ? null : (planDef.promptLimit || 0);
+  const isPaidPlan = Boolean(isTargetAdmin || (!isFreeTrialTier && effectiveStatus === 'active' && !isExpired));
   const selectedPromptIds = promptLimit && promptLimit > 0
     ? sanitizeSelectedPromptIds(meta.selectedPromptIds, promptLimit)
     : [];
@@ -1361,6 +1367,7 @@ function buildMergedSubscriber(clerkUser, supaRow = null, styleCount = 0, orderC
     avatar_url: clerkUser.image_url || '',
     plan_tier: tier,
     plan_status: effectiveStatus,
+    is_paid_plan: isPaidPlan,
     billing_duration: billingDuration,
     prompt_limit: promptLimit,
     is_all_access: isAllAccess,
@@ -1372,12 +1379,19 @@ function buildMergedSubscriber(clerkUser, supaRow = null, styleCount = 0, orderC
     access_expires_at: rawExpiresAt,
     current_period_end: rawExpiresAt,
     validity_preset: isTargetAdmin ? 'lifetime' : (typeof meta.validityPreset === 'string' ? meta.validityPreset : (rawExpiresAt ? 'custom' : 'lifetime')),
-    validity_label: isTargetAdmin ? 'Lifetime (Admin)' : (typeof meta.validityLabel === 'string' && meta.validityLabel ? meta.validityLabel : (rawExpiresAt ? 'Timed Access' : 'Lifetime')),
+    validity_label: isTargetAdmin
+      ? 'Lifetime (Admin)'
+      : (isFreeTrialTier && !rawExpiresAt
+        ? 'Ad Trial (5 Prompts)'
+        : (typeof meta.validityLabel === 'string' && meta.validityLabel ? meta.validityLabel : (rawExpiresAt ? 'Timed Access' : 'Lifetime'))),
     style_limit: Number(supaRow?.style_limit) || planDef.styleLimit,
     order_limit: Number(supaRow?.order_limit) || planDef.orderLimit,
     prompt_copy_count: copyCount,
     ai_redirect_count: redirectCount,
     free_trial_used: Number(meta.freeTrialUsed) || 0,
+    free_trial_limit: 5,
+    free_trial_cycle: Number(meta.freeTrialCycle) || 0,
+    free_trial_allotted_at: typeof meta.freeTrialAllottedAt === 'string' ? meta.freeTrialAllottedAt : null,
     last_prompt_title: (typeof meta.lastPromptTitle === 'string' ? meta.lastPromptTitle : '') || (typeof supaRow?.last_prompt_title === 'string' ? supaRow.last_prompt_title : ''),
     last_active_at: lastActiveMs ? new Date(lastActiveMs).toISOString() : new Date().toISOString(),
     created_at: clerkUser.created_at ? new Date(clerkUser.created_at).toISOString() : (typeof supaRow?.created_at === 'string' ? supaRow.created_at : new Date().toISOString()),
@@ -1769,7 +1783,7 @@ export async function handleStudioApiRequest(req, res) {
           );
           const supaRow = Array.isArray(subRes.data) && subRes.data[0] ? subRes.data[0] : null;
           const merged = buildMergedSubscriber(maybeAuth.user, supaRow);
-          if (merged.plan_status === 'active' && !merged.is_expired) {
+          if (merged.plan_tier !== 'free' && merged.plan_status === 'active' && !merged.is_expired) {
             if (merged.is_all_access) {
               allAccessPrompts = true;
             } else if (merged.prompt_limit > 0) {
@@ -1898,7 +1912,19 @@ export async function handleStudioApiRequest(req, res) {
       );
       const supaRow = Array.isArray(subRes.data) && subRes.data[0] ? subRes.data[0] : null;
       const merged = buildMergedSubscriber(authedUser, supaRow);
-      if (merged.plan_status === 'active') {
+      if (merged.plan_tier !== 'free' && merged.plan_status === 'active' && !merged.is_expired) {
+        if (!merged.is_all_access) {
+          const selectedSet = new Set((merged.selected_prompt_ids || []).map(String));
+          if (!selectedSet.has(String(styleId))) {
+            sendJson(res, 403, {
+              ok: false,
+              locked: true,
+              unselectedPrompt: true,
+              error: `This prompt is not in your ${merged.prompt_limit}-prompt selection. Select it first or upgrade to PRO ELITE.`
+            });
+            return true;
+          }
+        }
         isPaidUser = true;
       } else if (merged.plan_status === 'paused' || merged.is_expired) {
         sendJson(res, 403, {
@@ -1920,7 +1946,7 @@ export async function handleStudioApiRequest(req, res) {
             ok: false,
             trialExhausted: true,
             freeTrialUsed: usedSoFar,
-            error: 'All 5 free trial prompt unlocks have been used. Request Yashraj Pro approval for unlimited access.'
+            error: 'All 5 free trial prompt unlocks have been used. Choose a subscription plan for ad-free access.'
           });
           return true;
         }
@@ -2003,14 +2029,18 @@ export async function handleStudioApiRequest(req, res) {
       `user_subscriptions?user_id=eq.${encodeURIComponent(auth.user.id)}&select=*`
     );
     let supaRow = Array.isArray(subRes.data) && subRes.data[0] ? subRes.data[0] : null;
-    const defaultStatus = auth.isAdmin ? 'active' : 'pending';
+    const rawCurrentTier = typeof currentMeta.planTier === 'string' ? normalizePlanTier(currentMeta.planTier) : 'free';
+    // Free Trial is immediately active (ad-supported) without manual Admin approval
+    const needsInitialFreeSetup = !auth.isAdmin && typeof currentMeta.planStatus !== 'string';
+    const isLegacyPendingFreeTrial = !auth.isAdmin && rawCurrentTier === 'free' && currentMeta.planStatus === 'pending';
+    const defaultStatus = (auth.isAdmin || rawCurrentTier === 'free') ? 'active' : 'pending';
     let userRecord = auth.user;
 
-    if (!auth.isAdmin && typeof currentMeta.planStatus !== 'string') {
+    if (needsInitialFreeSetup || isLegacyPendingFreeTrial) {
       const nextMeta = {
         ...currentMeta,
-        planTier: typeof currentMeta.planTier === 'string' ? currentMeta.planTier : 'free',
-        planStatus: 'pending',
+        planTier: rawCurrentTier,
+        planStatus: 'active',
         lastActiveAt: new Date().toISOString()
       };
       const clerkPatch = await clerkRequest(
@@ -2022,13 +2052,13 @@ export async function handleStudioApiRequest(req, res) {
       }
     }
 
-    if (!supaRow || (!auth.isAdmin && typeof currentMeta.planStatus !== 'string')) {
+    if (!supaRow || needsInitialFreeSetup || isLegacyPendingFreeTrial) {
       const created = await syncUserSubscriptionRowToSupabase(auth.user.id, {
         email,
-        plan_tier: typeof currentMeta.planTier === 'string' ? currentMeta.planTier : 'free',
+        plan_tier: rawCurrentTier,
         plan_status: defaultStatus,
-        style_limit: PLAN_LIMITS.free.styleLimit,
-        order_limit: PLAN_LIMITS.free.orderLimit
+        style_limit: (PLAN_LIMITS[rawCurrentTier] || PLAN_LIMITS.free).styleLimit,
+        order_limit: (PLAN_LIMITS[rawCurrentTier] || PLAN_LIMITS.free).orderLimit
       });
       if (Array.isArray(created.data) && created.data[0]) {
         supaRow = created.data[0];
@@ -2190,12 +2220,12 @@ export async function handleStudioApiRequest(req, res) {
     const merged = buildMergedSubscriber(auth.user, supaRow);
 
     if (!auth.isAdmin) {
-      if (merged.plan_status !== 'active' || merged.is_expired) {
+      if (merged.plan_tier === 'free' || merged.plan_status !== 'active' || merged.is_expired) {
         sendJson(res, 403, {
           ok: false,
           error: merged.is_expired
             ? 'Your subscription validity has expired. Please renew to manage selected prompts.'
-            : 'Active plan approval is required before selecting prompts.'
+            : 'Active Starter, Creator, or Artist plan approval is required before selecting prompts.'
         });
         return true;
       }
@@ -2330,15 +2360,19 @@ export async function handleStudioApiRequest(req, res) {
       : {};
     const isTrialRequest = Boolean(body?.isTrial);
     const prevTrialUsed = Number(currentMeta.freeTrialUsed) || 0;
+    const isPaidActive = Boolean(
+      auth.isAdmin ||
+      (currentMerged.plan_tier !== 'free' && currentMerged.plan_status === 'active' && !currentMerged.is_expired)
+    );
     const allowAsFreeTrial = (
-      !auth.isAdmin &&
-      currentMerged.plan_status === 'pending' &&
+      !isPaidActive &&
+      currentMerged.plan_status !== 'paused' &&
       !currentMerged.is_expired &&
       isTrialRequest &&
       prevTrialUsed < FREE_TRIAL_LIMIT
     );
 
-    if (!auth.isAdmin && currentMerged.plan_status !== 'active' && !allowAsFreeTrial) {
+    if (!isPaidActive && !allowAsFreeTrial) {
       sendJson(res, 403, {
         ok: false,
         locked: true,
@@ -2347,7 +2381,7 @@ export async function handleStudioApiRequest(req, res) {
         freeTrialUsed: prevTrialUsed,
         error: currentMerged.is_expired
           ? 'Your access validity period has expired. Please contact Studio Admin to renew.'
-          : 'Prompt access is locked until approved by Studio Admin.'
+          : 'Prompt access is locked. Upgrade to a plan or watch a Free Trial ad.'
       });
       return true;
     }
@@ -2355,7 +2389,7 @@ export async function handleStudioApiRequest(req, res) {
     const actionType = body.actionType === 'ai_redirect' ? 'ai_redirect' : 'copy';
     const pinId = body.pinId ? Number(body.pinId) : null;
 
-    if (!auth.isAdmin && currentMerged.plan_status === 'active' && !currentMerged.is_all_access && !allowAsFreeTrial) {
+    if (!auth.isAdmin && isPaidActive && !currentMerged.is_all_access) {
       const selectedSet = new Set((currentMerged.selected_prompt_ids || []).map(String));
       if (!pinId || !selectedSet.has(String(pinId))) {
         sendJson(res, 403, {
@@ -2519,28 +2553,46 @@ export async function handleStudioApiRequest(req, res) {
       ? { ...targetUser.public_metadata }
       : {};
 
-    const rawBodyTier = typeof body.plan_tier === 'string' ? normalizePlanTier(body.plan_tier) : '';
+    const allotFreeTrial = body.allot_free_trial === true || body.reset_free_trial === true;
+    const rawBodyTier = allotFreeTrial
+      ? 'free'
+      : (typeof body.plan_tier === 'string' ? normalizePlanTier(body.plan_tier) : '');
     const rawPrevTier = typeof prevMeta.planTier === 'string' ? normalizePlanTier(prevMeta.planTier) : 'free';
     const nextTier = (rawBodyTier && PLAN_LIMITS[rawBodyTier])
       ? rawBodyTier
       : ((rawPrevTier && PLAN_LIMITS[rawPrevTier]) ? rawPrevTier : 'free');
+
+    if (isTargetAdmin && nextTier === 'free') {
+      sendJson(res, 400, { ok: false, error: 'Admin account stays on PRO ELITE PLAN' });
+      return true;
+    }
+
     const limits = PLAN_LIMITS[nextTier] || PLAN_LIMITS.free;
+    const isAllottingFreeTrial = !isTargetAdmin && (rawBodyTier === 'free' || allotFreeTrial);
 
     let nextStatus = typeof prevMeta.planStatus === 'string'
       ? prevMeta.planStatus
-      : (isTargetAdmin ? 'active' : 'pending');
+      : ((isTargetAdmin || nextTier === 'free') ? 'active' : 'pending');
+
     if (typeof body.plan_status === 'string' && ['active', 'paused', 'pending'].includes(body.plan_status)) {
       if (isTargetAdmin && body.plan_status === 'paused') {
         sendJson(res, 400, { ok: false, error: 'Admin account cannot be paused' });
         return true;
       }
       nextStatus = body.plan_status;
+    } else if (isAllottingFreeTrial) {
+      // Allotting Free Trial makes it immediately active (with 21s ads, no pending approval needed)
+      nextStatus = 'active';
+    } else if (rawPrevTier === 'free' && nextTier !== 'free') {
+      // Moving from Free Trial to a paid tier without explicit active approval puts user into pending until approved
+      nextStatus = 'pending';
     }
 
     // If approving without an explicit validity override, honor requested billingDuration preset if present
     let effectiveBody = body;
     if (
       body.plan_status === 'active'
+      && nextTier !== 'free'
       && !body.validity_preset
       && !Object.prototype.hasOwnProperty.call(body, 'access_expires_at')
       && prevMeta.paymentProof?.billingDuration
@@ -2563,6 +2615,18 @@ export async function handleStudioApiRequest(req, res) {
       orderLimit: limits.orderLimit
     };
 
+    if (isAllottingFreeTrial) {
+      nextMeta.freeTrialUsed = 0;
+      nextMeta.freeTrialCycle = (Number(prevMeta.freeTrialCycle) || 0) + 1;
+      nextMeta.freeTrialAllottedAt = nowIso;
+      nextMeta.freeTrialAllottedBy = getClerkPrimaryEmail(auth.user);
+      if (!validityUpdate.provided) {
+        nextMeta.accessExpiresAt = null;
+        nextMeta.validityLabel = 'Ad Trial (5 Prompts)';
+        nextMeta.validityPreset = 'lifetime';
+      }
+    }
+
     if (body.reset_selection_lock === true) {
       delete nextMeta.selectionLastChangedAt;
     }
@@ -2579,7 +2643,7 @@ export async function handleStudioApiRequest(req, res) {
       nextMeta.validityPreset = validityUpdate.validityPreset;
     }
 
-    if (body.plan_status === 'active') {
+    if (nextStatus === 'active' && (body.plan_status === 'active' || isAllottingFreeTrial)) {
       nextMeta.approvedAt = nowIso;
     } else if (body.plan_status === 'paused') {
       nextMeta.pausedAt = nowIso;
@@ -2611,6 +2675,8 @@ export async function handleStudioApiRequest(req, res) {
     };
     if (validityUpdate.provided) {
       syncPayload.current_period_end = validityUpdate.expiresAt;
+    } else if (isAllottingFreeTrial) {
+      syncPayload.current_period_end = null;
     }
 
     await syncUserSubscriptionRowToSupabase(targetUserId, syncPayload);

@@ -800,7 +800,7 @@
             <div class="admin-select-group">
               <select class="admin-select" id="adminTierFilter" aria-label="Filter by subscription tier">
                 <option value="all">All Tiers</option>
-                <option value="free">Free Trial</option>
+                <option value="free">Free Trial (With Ads)</option>
                 <option value="starter">STARTER PLAN (10 Prompts)</option>
                 <option value="creator">CREATOR PLAN (30 Prompts)</option>
                 <option value="artist">ARTIST PLAN (50 Prompts)</option>
@@ -912,6 +912,7 @@
                     <textarea id="adminInspNoteInput" rows="2" placeholder="e.g. Paid ₹499 via UPI on 15 Nov, approved till Dec"></textarea>
                     <div class="admin-insp-btn-row">
                       <button type="button" class="admin-btn-secondary" id="btnAdminSaveNote">Save Note</button>
+                      <button type="button" class="admin-btn-trial" id="btnAdminInspAllotTrial" title="Allot 5 fresh ad-supported Free Trial prompts">Allot Trial</button>
                       <button type="button" class="admin-btn-approve" id="btnAdminInspApprove">Approve</button>
                       <button type="button" class="admin-btn-pause" id="btnAdminInspPause">Pause</button>
                     </div>
@@ -2238,8 +2239,8 @@
           <div class="account-auth-hero">
             <svg style="width: 28px; height: 28px; color: var(--accent-gold);"><use href="#icon-cloud"></use></svg>
             <div>
-              <h4>Sign In Required for Prompt Access</h4>
-              <p>Sign in with Clerk so Studio Admin can manually verify and approve your account. Once approved, prompt viewing, copying, and AI Auto Take unlock across all your devices.</p>
+              <h4>Sign In for Instant Free Trial or Paid Plans</h4>
+              <p>Sign in with Clerk to use 5 Free Trial prompts right away by watching a 21s preview ad (no admin approval needed), or select a paid plan for instant ad-free access once approved.</p>
             </div>
           </div>
           <div class="account-auth-buttons" id="clerkAuthButtonsRow">
