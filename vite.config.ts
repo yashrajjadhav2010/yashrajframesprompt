@@ -55,6 +55,21 @@ function studioApiPlugin(hmrDisabled: boolean) {
       server.middlewares.use(async (req, res, next) => {
         const reqPath = (req.url || '').split('?')[0];
 
+        if (reqPath === '/robots.txt' || reqPath === '/sitemap.xml') {
+          const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
+          const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+          const origin = host ? `${proto}://${host}` : 'https://ais-pre-chhsym5csp4twzgw4k662t-339531309369.europe-west2.run.app';
+          res.statusCode = 200;
+          if (reqPath === '/robots.txt') {
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+            res.end(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`);
+          } else {
+            res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+            res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${origin}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n  <url><loc>${origin}/#explore</loc><changefreq>daily</changefreq><priority>0.9</priority></url>\n  <url><loc>${origin}/#framing</loc><changefreq>weekly</changefreq><priority>0.85</priority></url>\n  <url><loc>${origin}/#boards</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>\n  <url><loc>${origin}/#contact</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>\n</urlset>\n`);
+          }
+          return;
+        }
+
         if (hmrDisabled && reqPath === '/manifest.webmanifest') {
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');

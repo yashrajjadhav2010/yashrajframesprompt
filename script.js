@@ -2292,6 +2292,39 @@ import {
     return m && m[1] ? decodeURIComponent(m[1]).trim() : '';
   }
 
+  const DEFAULT_SEO_TITLE = 'YASHRAJ FRAMES – AI STUDIO | Choundeshwari Digital';
+  const DEFAULT_SEO_DESC = 'Yashraj Frames & Choundeshwari Digital AI Studio by Yashraj Jadhav & Madhav Jadhav. Explore AI portrait prompts, photo restoration & virtual framing.';
+
+  function updateSeoHeadMetadata({ title = '', description = '', url = '', image = '' } = {}) {
+    const resolvedTitle = String(title || DEFAULT_SEO_TITLE).trim();
+    const resolvedDesc = String(description || DEFAULT_SEO_DESC).trim();
+    const fallbackBase = `${window.location.origin}${window.location.pathname || '/'}`;
+    const resolvedUrl = String(url || fallbackBase).trim();
+    let resolvedImage = String(image || `${window.location.origin}/pwa-512x512.png`).trim();
+    if (resolvedImage && !/^https?:\/\//i.test(resolvedImage)) {
+      resolvedImage = `${window.location.origin}${resolvedImage.startsWith('/') ? '' : '/'}${resolvedImage}`;
+    }
+
+    document.title = resolvedTitle;
+    const canonicalEl = document.getElementById('canonicalLink');
+    if (canonicalEl) canonicalEl.setAttribute('href', resolvedUrl);
+
+    const metaUpdates = [
+      ['meta[name="description"]', 'content', resolvedDesc],
+      ['meta[property="og:title"]', 'content', resolvedTitle],
+      ['meta[property="og:description"]', 'content', resolvedDesc],
+      ['meta[property="og:url"]', 'content', resolvedUrl],
+      ['meta[property="og:image"]', 'content', resolvedImage],
+      ['meta[name="twitter:title"]', 'content', resolvedTitle],
+      ['meta[name="twitter:description"]', 'content', resolvedDesc],
+      ['meta[name="twitter:image"]', 'content', resolvedImage]
+    ];
+    metaUpdates.forEach(([selector, attr, val]) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute(attr, val);
+    });
+  }
+
   function syncPinQueryInUrl(pinId) {
     if (!pinId) return;
     try {
@@ -8932,6 +8965,12 @@ Looking forward to welcoming you! Thank you.`);
     if (detailsScroll) detailsScroll.scrollTop = 0;
     if (dom.pinterestModalCard) dom.pinterestModalCard.scrollTop = 0;
     syncPinQueryInUrl(pin.id);
+    updateSeoHeadMetadata({
+      title: `${pin.title} | Yashraj Frames & Choundeshwari Digital`,
+      description: pin.description ? `${pin.description} — Yashraj Frames & Choundeshwari Digital.` : DEFAULT_SEO_DESC,
+      url: `${window.location.origin}${window.location.pathname}?pin=${encodeURIComponent(pin.id)}`,
+      image: imgSrc
+    });
     dom.pinDetailModal.classList.add('active');
     document.body.style.overflow = 'hidden';
   }
@@ -9948,6 +9987,7 @@ Looking forward to welcoming you! Thank you.`);
   function closePinModal() {
     closePinSharePopover();
     clearPinQueryFromUrl();
+    updateSeoHeadMetadata();
     dom.pinDetailModal.classList.remove('active');
     document.body.style.overflow = '';
     state.activeModalPin = null;
@@ -12505,6 +12545,13 @@ Looking forward to welcoming you! Thank you.`);
 
     const initialPinDeepLink = getPinIdFromUrl();
     const initialParams = new URLSearchParams(window.location.search);
+    const initialSearchQuery = (initialParams.get('q') || '').trim();
+    if (initialSearchQuery) {
+      state.searchQuery = initialSearchQuery;
+      if (dom.globalSearchInput) dom.globalSearchInput.value = initialSearchQuery;
+      if (dom.searchClearBtn) dom.searchClearBtn.style.display = 'flex';
+      syncSearchExpandState();
+    }
     const initialNotifAction = initialParams.get('notifAction') || '';
     const initialNotifId = initialParams.get('notifId') || '';
     if (initialNotifAction) {
@@ -12518,6 +12565,15 @@ Looking forward to welcoming you! Thank you.`);
         // ignore URL cleanup error
       }
     }
+
+    updateSeoHeadMetadata(
+      initialSearchQuery
+        ? {
+            title: `${initialSearchQuery} | Yashraj Frames & Choundeshwari Digital`,
+            url: `${window.location.origin}${window.location.pathname}?q=${encodeURIComponent(initialSearchQuery)}`
+          }
+        : {}
+    );
 
     const initialHash = window.location.hash.replace('#', '');
     if (['terms', 'privacy', 'contact'].includes(initialHash)) {
